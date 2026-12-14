@@ -8,6 +8,7 @@ import {
   deleteAdvance,
   deleteShift,
   getStatsByRange,
+  updateShift,
 } from "../services/shiftService.js";
 
 export const app = new Hono();
@@ -75,6 +76,15 @@ app.post("/api/shifts", async (c) => {
   return c.json({ ...created, userId: created.userId.toString() }, 201);
 });
 
+app.put("/api/shifts/:id", async (c) => {
+  const userId = getUserIdFromRequest(c);
+  const id = c.req.param("id");
+  const body = await c.req.json();
+  const updated = await updateShift(userId, id, body);
+  if (!updated) return c.json({ error: "Смена не найдена" }, 404);
+  return c.json({ ...updated, userId: updated.userId.toString() });
+});
+
 app.delete("/api/shifts/:id", async (c) => {
   const userId = getUserIdFromRequest(c);
   const id = c.req.param("id");
@@ -91,6 +101,7 @@ app.post("/api/advances", async (c) => {
   }
   const created = await createAdvance(userId, {
     advanceDate: String(body.advanceDate),
+    forMonth: body.forMonth ? String(body.forMonth) : null,
     amount,
     note: body.note ? String(body.note) : null,
   });

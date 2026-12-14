@@ -4,6 +4,8 @@ import {
   calculateShiftMoney,
   createAdvance,
   createShift,
+  deleteAdvance,
+  deleteShift,
   ensureUser,
   getStatsByRange,
   RATES,
@@ -94,8 +96,10 @@ bot.on("message:text", async (ctx) => {
         return;
       }
 
+      const advDate = result.advance_date || todayISO;
       const draft: AdvanceInput = {
-        advanceDate: result.advance_date || todayISO,
+        advanceDate: advDate,
+        forMonth: result.advance_for_month || advDate.slice(0, 7),
         amount: Math.round(result.advance_amount),
         note: result.advance_note ?? null,
       };
@@ -104,8 +108,9 @@ bot.on("message:text", async (ctx) => {
       pendingAdvances.set(draftId, draft);
 
       const lines = [
-        `💸 *Проверь аванс за ${draft.advanceDate}:*`,
+        `💸 *Проверь аванс (${draft.advanceDate}):*`,
         `• Сумма: *${fmt(draft.amount)}*`,
+        `• В счёт месяца: *${draft.forMonth}*`,
       ];
       if (draft.note) {
         lines.push(`• Комментарий: ${draft.note}`);
@@ -253,12 +258,13 @@ bot.callbackQuery(/^save:(.+)$/, async (ctx) => {
     return;
   }
 
-  await createShift(BigInt(ctx.from.id), draft);
+  const created = await createShift(BigInt(ctx.from.id), draft);
   pendingShifts.delete(draftId);
 
   await ctx.editMessageReplyMarkup({ reply_markup: undefined });
   await ctx.answerCallbackQuery({ text: "Смена сохранена!" });
-  await ctx.reply("✅ Смена успешно записана в статистику.");
+  const delKb = new InlineKeyboard().text("🗑 Удалить смену", `del_shift:${created.id}`);
+  await ctx.reply("✅ Смена успешно записана в статистику.", { reply_markup: delKb });
 });
 
 bot.callbackQuery(/^cancel:(.+)$/, async (ctx) => {
@@ -267,6 +273,14 @@ bot.callbackQuery(/^cancel:(.+)$/, async (ctx) => {
   await ctx.editMessageReplyMarkup({ reply_markup: undefined });
   await ctx.answerCallbackQuery({ text: "Отменено" });
   await ctx.reply("❌ Запись отменена.");
+});
+
+bot.callbackQuery(/^del_shift:(.+)$/, async (ctx) => {
+  if (!ctx.from) return;
+  const shiftId = ctx.match[1];
+  await deleteShift(BigInt(ctx.from.id), shiftId);
+  await ctx.editMessageText("🗑 Смена удалена из статистики.");
+  await ctx.answerCallbackQuery({ text: "Удалено" });
 });
 
 bot.callbackQuery(/^save_adv:(.+)$/, async (ctx) => {
@@ -278,12 +292,15 @@ bot.callbackQuery(/^save_adv:(.+)$/, async (ctx) => {
     return;
   }
 
-  await createAdvance(BigInt(ctx.from.id), draft);
+  const created = await createAdvance(BigInt(ctx.from.id), draft);
   pendingAdvances.delete(draftId);
 
   await ctx.editMessageReplyMarkup({ reply_markup: undefined });
   await ctx.answerCallbackQuery({ text: "Аванс сохранён!" });
-  await ctx.reply(`✅ Аванс ${fmt(draft.amount)} учтён в расчётке ЗП.`);
+  const delKb = new InlineKeyboard().text("🗑 Удалить аванс", `del_adv:${created.id}`);
+  await ctx.reply(`✅ Аванс ${fmt(draft.amount)} (за ${created.forMonth}) учтён в расчётке ЗП.`, {
+    reply_markup: delKb,
+  });
 });
 
 bot.callbackQuery(/^cancel_adv:(.+)$/, async (ctx) => {
@@ -292,4 +309,12 @@ bot.callbackQuery(/^cancel_adv:(.+)$/, async (ctx) => {
   await ctx.editMessageReplyMarkup({ reply_markup: undefined });
   await ctx.answerCallbackQuery({ text: "Отменено" });
   await ctx.reply("❌ Запись аванса отменена.");
+});
+
+bot.callbackQuery(/^del_adv:(.+)$/, async (ctx) => {
+  if (!ctx.from) return;
+  const advId = ctx.match[1];
+  await deleteAdvance(BigInt(ctx.from.id), advId);
+  await ctx.editMessageText("🗑 Аванс удалён.");
+  await ctx.answerCallbackQuery({ text: "Удалено" });
 });

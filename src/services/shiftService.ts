@@ -26,6 +26,7 @@ export interface ShiftInput {
 
 export interface AdvanceInput {
   advanceDate: string;
+  forMonth?: string | null;
   amount: number;
   note?: string | null;
 }
@@ -34,6 +35,7 @@ export interface AdvanceRecord {
   id: string;
   userId: string;
   advanceDate: string;
+  forMonth: string;
   amount: number;
   note: string | null;
   createdAt: Date;
@@ -48,10 +50,14 @@ export async function ensureAdvancesTable() {
       "id" TEXT PRIMARY KEY,
       "userId" BIGINT NOT NULL,
       "advanceDate" TEXT NOT NULL,
+      "forMonth" TEXT,
       "amount" INTEGER NOT NULL,
       "note" TEXT,
       "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
     )
+  `);
+  await prisma.$executeRawUnsafe(`
+    ALTER TABLE "Advance" ADD COLUMN IF NOT EXISTS "forMonth" TEXT
   `);
   await prisma.$executeRawUnsafe(`
     CREATE INDEX IF NOT EXISTS "Advance_userId_advanceDate_idx"
@@ -126,16 +132,21 @@ export async function createAdvance(
   const id = crypto.randomUUID();
   const amount = Math.round(Number(input.amount) || 0);
   const note = input.note ? String(input.note).trim() || null : null;
+  const forMonth =
+    input.forMonth && /^\d{4}-\d{2}$/.test(input.forMonth)
+      ? input.forMonth
+      : input.advanceDate.slice(0, 7);
 
   await prisma.$executeRaw`
-    INSERT INTO "Advance" ("id", "userId", "advanceDate", "amount", "note")
-    VALUES (${id}, ${userId}, ${input.advanceDate}, ${amount}, ${note})
+    INSERT INTO "Advance" ("id", "userId", "advanceDate", "forMonth", "amount", "note")
+    VALUES (${id}, ${userId}, ${input.advanceDate}, ${forMonth}, ${amount}, ${note})
   `;
 
   return {
     id,
     userId: userId.toString(),
     advanceDate: input.advanceDate,
+    forMonth,
     amount,
     note,
     createdAt: new Date(),
@@ -151,42 +162,46 @@ export async function getAdvancesByRange(
   let rows: any[];
   if (dateFrom && dateTo) {
     rows = await prisma.$queryRaw`
-      SELECT "id", "userId", "advanceDate", "amount", "note", "createdAt"
+      SELECT "id", "userId", "advanceDate", "forMonth", "amount", "note", "createdAt"
       FROM "Advance"
       WHERE "userId" = ${userId} AND "advanceDate" >= ${dateFrom} AND "advanceDate" <= ${dateTo}
       ORDER BY "advanceDate" DESC, "createdAt" DESC
     `;
   } else if (dateFrom) {
     rows = await prisma.$queryRaw`
-      SELECT "id", "userId", "advanceDate", "amount", "note", "createdAt"
+      SELECT "id", "userId", "advanceDate", "forMonth", "amount", "note", "createdAt"
       FROM "Advance"
       WHERE "userId" = ${userId} AND "advanceDate" >= ${dateFrom}
       ORDER BY "advanceDate" DESC, "createdAt" DESC
     `;
   } else if (dateTo) {
     rows = await prisma.$queryRaw`
-      SELECT "id", "userId", "advanceDate", "amount", "note", "createdAt"
+      SELECT "id", "userId", "advanceDate", "forMonth", "amount", "note", "createdAt"
       FROM "Advance"
       WHERE "userId" = ${userId} AND "advanceDate" <= ${dateTo}
       ORDER BY "advanceDate" DESC, "createdAt" DESC
     `;
   } else {
     rows = await prisma.$queryRaw`
-      SELECT "id", "userId", "advanceDate", "amount", "note", "createdAt"
+      SELECT "id", "userId", "advanceDate", "forMonth", "amount", "note", "createdAt"
       FROM "Advance"
       WHERE "userId" = ${userId}
       ORDER BY "advanceDate" DESC, "createdAt" DESC
     `;
   }
 
-  return rows.map((r) => ({
-    id: String(r.id),
-    userId: String(r.userId),
-    advanceDate: String(r.advanceDate),
-    amount: Number(r.amount) || 0,
-    note: r.note ? String(r.note) : null,
-    createdAt: r.createdAt,
-  }));
+  return rows.map((r) => {
+    const advDate = String(r.advanceDate);
+    return {
+      id: String(r.id),
+      userId: String(r.userId),
+      advanceDate: advDate,
+      forMonth: r.forMonth ? String(r.forMonth) : advDate.slice(0, 7),
+      amount: Number(r.amount) || 0,
+      note: r.note ? String(r.note) : null,
+      createdAt: r.createdAt,
+    };
+  });
 }
 
 export async function deleteAdvance(userId: bigint, advanceId: string) {
@@ -269,6 +284,33 @@ export async function getStatsByRange(
     })),
     advances,
   };
+}
+
+export async function updateShift(
+  userId: bigint,
+  shiftId: string,
+  input: ShiftInput
+) {
+  const money = calculateShiftMoney(input);
+  await prisma.shift.updateMany({
+    where: { id: shiftId, userId },
+    data: {
+      shiftDate: input.shiftDate,
+      startTime: input.startTime ?? null,
+      endTime: input.endTime ?? null,
+      hours: input.hours,
+      rateEarned: money.rateEarned,
+      drinkCount: input.drinkCount ?? 0,
+      buyoutCount: input.buyoutCount ?? 0,
+      phoneCount: input.phoneCount ?? 0,
+      crazyEarned: money.crazyEarned,
+      tips: input.tips ?? 0,
+      penalty: input.penalty ?? 0,
+      penaltyReason: input.penaltyReason ?? null,
+      totalEarned: money.totalEarned,
+    },
+  });
+  return prisma.shift.findFirst({ where: { id: shiftId, userId } });
 }
 
 export async function deleteShift(userId: bigint, shiftId: string) {

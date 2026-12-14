@@ -73,7 +73,8 @@ export async function parseUserMessage(
 
 Правила для ADD_ADVANCE:
 - advance_amount: сумма аванса в рублях ("10к" = 10000, "15.5к" = 15500).
-- advance_date: дата YYYY-MM-DD (если не указана, ставь "${todayISO}"; если "вчера" — вычисли вчерашнюю дату).
+- advance_date: дата получения YYYY-MM-DD (если не указана, ставь "${todayISO}"; если "вчера" — вычисли вчерашнюю дату).
+- advance_for_month: месяц в формате YYYY-MM, за который взят аванс (например, "за декабрь" -> "2026-12", "за прошлый месяц" -> вычисли прошлый месяц от ${todayISO}). Если месяц не указан, ставь null.
 - advance_note: короткий комментарий, если указан ("наличкой", "на карту" и т.п.), иначе null.
 - is_complete = true, если advance_amount > 0. Если суммы нет, is_complete = false и спроси сумму в clarifying_question.
 

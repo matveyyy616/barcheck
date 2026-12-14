@@ -18,6 +18,7 @@ export const ShiftParseSchema = z.object({
   // Поля для ADD_ADVANCE
   advance_amount: z.number().optional(),
   advance_date: z.string().nullable().optional(),
+  advance_for_month: z.string().nullable().optional(),
   advance_note: z.string().nullable().optional(),
   // Поля для QUERY_STATS
   query_date_from: z.string().nullable().optional(),

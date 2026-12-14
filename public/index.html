@@ -676,6 +676,58 @@
       color: var(--gold);
     }
 
+    /* Home month switcher */
+    .home-month-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 6px 10px;
+      margin-bottom: 12px;
+    }
+    .home-month-bar.hidden { display: none; }
+    .home-month-title {
+      font-size: 14px;
+      font-weight: 700;
+    }
+    .crazy-check-btn {
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      border-radius: 10px;
+      padding: 4px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .crazy-check-btn.paid {
+      background: rgba(16, 185, 129, 0.16);
+      border-color: rgba(16, 185, 129, 0.4);
+      color: var(--green);
+    }
+    .crazy-row-paid {
+      opacity: 0.55;
+      text-decoration: line-through;
+    }
+    .card-actions-row {
+      display: flex;
+      gap: 8px;
+      margin-top: 10px;
+    }
+    .edit-btn {
+      flex: 1;
+      background: rgba(59, 130, 246, 0.14);
+      color: var(--blue);
+      border: 1px solid rgba(59, 130, 246, 0.35);
+      border-radius: 12px;
+      padding: 9px 12px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
     .empty-state {
       text-align: center;
       color: var(--muted);
@@ -693,7 +745,9 @@
       <div class="modal-title">💸 Записать аванс</div>
       <label class="form-label" for="inpAdvAmount">Сумма (₽)</label>
       <input type="number" id="inpAdvAmount" class="input" min="100" step="500" placeholder="10000" />
-      <label class="form-label" for="inpAdvDate" style="margin-top:10px;">Дата</label>
+      <label class="form-label" for="inpAdvForMonth" style="margin-top:10px;">В счёт какого месяца</label>
+      <select id="inpAdvForMonth" class="input"></select>
+      <label class="form-label" for="inpAdvDate" style="margin-top:10px;">Дата получения</label>
       <input type="date" id="inpAdvDate" class="input" />
       <label class="form-label" for="inpAdvNote" style="margin-top:10px;">Комментарий (необязательно)</label>
       <input type="text" id="inpAdvNote" class="input" placeholder="Например: наличкой" />
@@ -731,6 +785,12 @@
         <button class="seg-btn" data-period="all">Всё время</button>
       </div>
 
+      <div class="home-month-bar" id="homeMonthBar">
+        <button type="button" class="cal-nav" id="homePrev">‹</button>
+        <div class="home-month-title" id="homeMonthTitle">Декабрь 2026</div>
+        <button type="button" class="cal-nav" id="homeNext">›</button>
+      </div>
+
       <div class="card hero-card">
         <div class="hero-label">
           <span id="heroPeriodLabel">Доход за этот месяц</span>
@@ -759,8 +819,9 @@
       <div class="card">
         <div class="goal-head" style="margin-bottom:2px;">
           <span>🔥 Крейзи к выплате</span>
-          <span style="font-size:12px; color:var(--muted);" id="crazyNextTitle">Ближайшая пт</span>
+          <button type="button" class="crazy-check-btn" id="btnCrazyMainPaid">Ожидается</button>
         </div>
+        <div style="font-size:12px; color:var(--muted); margin-bottom:2px;" id="crazyNextTitle">Ближайшая пт</div>
         <div class="payout-main gold" id="crazyNextAmount">0 ₽</div>
         <div class="crazy-sub" id="crazyNextRange">за позапрошлую неделю</div>
         <div class="payout-rows" id="crazyScheduleRows"></div>
@@ -916,6 +977,9 @@
       <button type="button" class="primary-btn" id="btnSaveShift">
         Сохранить смену · 3 300 ₽
       </button>
+      <button type="button" class="ghost-btn" id="btnCancelEdit" style="width:100%; margin-top:8px; display:none;">
+        Отменить редактирование
+      </button>
     </section>
 
     <!-- 4. ИСТОРИЯ -->
@@ -977,6 +1041,10 @@
       selectedDate: toISODate(new Date()),
       goal: Number(localStorage.getItem("barcheck_goal")) || 150000,
       allAdvances: [],
+      homeYear: new Date().getFullYear(),
+      homeMonth: new Date().getMonth(),
+      editingShiftId: null,
+      crazyPaid: JSON.parse(localStorage.getItem("barcheck_crazy_paid") || "{}"),
       form: { drink: 0, phone: 0, buyout: 0 },
       confirmDeleteId: null,
       confirmDeleteAdvId: null
@@ -1086,15 +1154,28 @@
         });
       }
       if (period === "month") {
-        const prefix = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
-        return items.filter(s => (s[dateKey] || "").startsWith(prefix));
+        const prefix = `${state.homeYear}-${String(state.homeMonth + 1).padStart(2, "0")}`;
+        return items.filter(s => {
+          if (dateKey === "advanceDate") {
+            const fm = s.forMonth || (s.advanceDate || "").slice(0, 7);
+            return fm === prefix;
+          }
+          return (s[dateKey] || "").startsWith(prefix);
+        });
       }
       return items;
     }
 
     function renderHome() {
       const list = filterByPeriod(state.allShifts, state.period);
-      const labels = { week: "Доход за неделю (Пн–Вс)", month: "Доход за этот месяц", all: "Доход за всё время" };
+      const monthBar = document.getElementById("homeMonthBar");
+      monthBar.classList.toggle("hidden", state.period !== "month");
+      document.getElementById("homeMonthTitle").textContent = `${MONTHS_RU[state.homeMonth]} ${state.homeYear}`;
+      const labels = {
+        week: "Доход за неделю (Пн–Вс)",
+        month: `Доход за ${MONTHS_RU[state.homeMonth]} ${state.homeYear}`,
+        all: "Доход за всё время"
+      };
       document.getElementById("heroPeriodLabel").textContent = labels[state.period];
 
       let hours = 0, rate = 0, drinks = 0, drinkMoney = 0, phones = 0, buyouts = 0, vipMoney = 0, tips = 0, penalty = 0, total = 0;
@@ -1184,6 +1265,20 @@
       return sum;
     }
 
+    function toggleCrazyPaid(weekKey) {
+      if (!weekKey) return;
+      haptic("light");
+      if (state.crazyPaid[weekKey]) {
+        delete state.crazyPaid[weekKey];
+        showToast("Отметка снята");
+      } else {
+        state.crazyPaid[weekKey] = true;
+        showToast("Крейзи отмечено как полученное ✓");
+      }
+      localStorage.setItem("barcheck_crazy_paid", JSON.stringify(state.crazyPaid));
+      renderCrazyPayouts();
+    }
+
     function renderCrazyPayouts() {
       const now = getBarNow();
       const day = now.getDay(); // 0 = Вс, 1 = Пн ... 5 = Пт, 6 = Сб
@@ -1205,22 +1300,56 @@
         };
       }
 
-      const b1 = buildBucket(f1, "Ближайшая пт");
-      const nextBuckets = isWeekend
-        ? [buildBucket(f2, "В работе")]
-        : [buildBucket(f2, "Через неделю"), buildBucket(f3, "В работе")];
+      function buildBucketKey(friDate, title) {
+        const mon = addDays(friDate, -18);
+        const sun = addDays(friDate, -12);
+        const key = toISODate(mon);
+        const sum = sumCrazyBetween(key, toISODate(sun));
+        return {
+          key,
+          title,
+          friLabel: fmtShortDayMonth(friDate),
+          rangeLabel: `${fmtShortDayMonth(mon)} – ${fmtShortDayMonth(sun)}`,
+          sum
+        };
+      }
 
+      const b1 = buildBucketKey(f1, "Ближайшая пт");
+      const nextBuckets = isWeekend
+        ? [buildBucketKey(f2, "В работе")]
+        : [buildBucketKey(f2, "Через неделю"), buildBucketKey(f3, "В работе")];
+
+      const isB1Paid = !!state.crazyPaid[b1.key];
       document.getElementById("crazyNextTitle").textContent = `В пятницу, ${b1.friLabel}`;
-      document.getElementById("crazyNextAmount").textContent = fmtMoney(b1.sum);
+      const mainAmtEl = document.getElementById("crazyNextAmount");
+      mainAmtEl.textContent = fmtMoney(b1.sum);
+      mainAmtEl.classList.toggle("crazy-row-paid", isB1Paid);
       document.getElementById("crazyNextRange").textContent = `за неделю ${b1.rangeLabel}`;
 
+      const mainPaidBtn = document.getElementById("btnCrazyMainPaid");
+      mainPaidBtn.dataset.crazyKey = b1.key;
+      mainPaidBtn.textContent = isB1Paid ? "✓ Получено" : "Отметить";
+      mainPaidBtn.classList.toggle("paid", isB1Paid);
+
       const rowsEl = document.getElementById("crazyScheduleRows");
-      rowsEl.innerHTML = nextBuckets.map(b => `
-        <div class="payout-row">
-          <span>${b.title} (${b.friLabel}) · ${b.rangeLabel}</span>
-          <b style="color:var(--gold)">${fmtMoney(b.sum)}</b>
-        </div>
-      `).join("");
+      rowsEl.innerHTML = nextBuckets.map(b => {
+        const paid = !!state.crazyPaid[b.key];
+        return `
+          <div class="payout-row">
+            <span class="${paid ? "crazy-row-paid" : ""}">${b.title} (${b.friLabel}) · ${b.rangeLabel}</span>
+            <span style="display:flex; align-items:center; gap:6px;">
+              <b style="color:var(--gold)" class="${paid ? "crazy-row-paid" : ""}">${fmtMoney(b.sum)}</b>
+              <button type="button" class="crazy-check-btn ${paid ? "paid" : ""}" data-crazy-toggle="${b.key}">${paid ? "✓" : "○"}</button>
+            </span>
+          </div>
+        `;
+      }).join("");
+
+      rowsEl.querySelectorAll("[data-crazy-toggle]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          toggleCrazyPaid(btn.dataset.crazyToggle);
+        });
+      });
     }
 
     function renderCalendar() {
@@ -1339,7 +1468,8 @@
             <button type="button" class="ghost-btn" data-cancel-del="${s.id}">Отмена</button>
            </div>`
         : `<div class="del-row">
-            <button type="button" class="danger-btn" data-ask-del="${s.id}">🗑 Удалить смену</button>
+            <button type="button" class="edit-btn" data-edit-shift="${s.id}">✏️ Изменить</button>
+            <button type="button" class="danger-btn" data-ask-del="${s.id}">🗑 Удалить</button>
            </div>`;
 
       return `
@@ -1367,6 +1497,16 @@
           if (e.target.closest("button")) return;
           haptic("light");
           card.classList.toggle("open");
+        });
+      });
+
+      container.querySelectorAll("[data-edit-shift]").forEach(btn => {
+        btn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const s = state.allShifts.find(x => x.id === btn.dataset.editShift);
+          if (!s) return;
+          haptic("light");
+          startEditShift(s);
         });
       });
 
@@ -1426,7 +1566,7 @@
             <div class="shift-date">💸 Аванс · ${fmtDateRu(a.advanceDate)}</div>
             <div class="adv-sum">−${fmtMoney(a.amount)}</div>
           </div>
-          ${a.note ? `<div class="shift-meta"><span>${a.note}</span></div>` : `<div class="shift-meta"><span>Вычитается из ЗП</span></div>`}
+          <div class="shift-meta"><span>В счёт ${fmtMonthRu(a.forMonth || (a.advanceDate || "").slice(0, 7))}</span>${a.note ? ` · <span>${a.note}</span>` : ""}</div>
           <div class="shift-details">
             <div class="detail-line"><span>Сумма аванса</span><b style="color:var(--gold)">−${fmtMoney(a.amount)}</b></div>
             ${a.note ? `<div class="detail-line"><span>Комментарий</span><b>${a.note}</b></div>` : ""}
@@ -1495,12 +1635,65 @@
       bindAdvanceCardEvents(el);
     }
 
+    function fmtMonthRu(ym) {
+      if (!ym || !ym.includes("-")) return ym || "";
+      const [y, m] = ym.split("-");
+      return `${MONTHS_RU[Number(m) - 1] || m} ${y}`;
+    }
+
+    function populateAdvanceMonthOptions(selectedYM) {
+      const sel = document.getElementById("inpAdvForMonth");
+      const now = getBarNow();
+      const opts = [];
+      for (let offset = -4; offset <= 1; offset++) {
+        const d = new Date(now.getFullYear(), now.getMonth() + offset, 1);
+        const ym = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+        opts.push(`<option value="${ym}" ${ym === selectedYM ? "selected" : ""}>${MONTHS_RU[d.getMonth()]} ${d.getFullYear()}</option>`);
+      }
+      sel.innerHTML = opts.join("");
+    }
+
+    function startEditShift(s) {
+      state.editingShiftId = s.id;
+      document.getElementById("inpDate").value = s.shiftDate || toISODate(getBarNow());
+      document.getElementById("inpHours").value = String(s.hours);
+      document.querySelectorAll(".preset-btn").forEach(b => b.classList.toggle("active", Number(b.dataset.h) === Number(s.hours)));
+      state.form = {
+        drink: s.drinkCount || 0,
+        phone: s.phoneCount || 0,
+        buyout: s.buyoutCount || 0
+      };
+      document.getElementById("valDrink").textContent = state.form.drink;
+      document.getElementById("valPhone").textContent = state.form.phone;
+      document.getElementById("valBuyout").textContent = state.form.buyout;
+      document.getElementById("inpTips").value = String(s.tips || 0);
+      document.getElementById("inpPenalty").value = String(s.penalty || 0);
+      document.getElementById("inpReason").value = s.penaltyReason || "";
+      document.getElementById("btnCancelEdit").style.display = "block";
+      updateFormTotal();
+      switchTab("add");
+    }
+
+    function resetShiftForm() {
+      state.editingShiftId = null;
+      state.form = { drink: 0, phone: 0, buyout: 0 };
+      document.getElementById("valDrink").textContent = "0";
+      document.getElementById("valPhone").textContent = "0";
+      document.getElementById("valBuyout").textContent = "0";
+      document.getElementById("inpTips").value = "0";
+      document.getElementById("inpPenalty").value = "0";
+      document.getElementById("inpReason").value = "";
+      document.getElementById("btnCancelEdit").style.display = "none";
+      updateFormTotal();
+    }
+
     function updateFormTotal() {
       const h = Number(document.getElementById("inpHours").value) || 0;
       const tips = Number(document.getElementById("inpTips").value) || 0;
       const pen = Number(document.getElementById("inpPenalty").value) || 0;
       const total = h * RATES.HOURLY + state.form.drink * RATES.DRINK + state.form.phone * RATES.PHONE + state.form.buyout * RATES.BUYOUT + tips - pen;
-      document.getElementById("btnSaveShift").textContent = `Сохранить смену · ${fmtMoney(total)}`;
+      const label = state.editingShiftId ? "Сохранить изменения" : "Сохранить смену";
+      document.getElementById("btnSaveShift").textContent = `${label} · ${fmtMoney(total)}`;
     }
 
     function switchTab(tab) {
@@ -1584,6 +1777,8 @@
       haptic("light");
       inpAdvAmount.value = "";
       inpAdvDate.value = toISODate(getBarNow());
+      const defaultYM = `${state.homeYear}-${String(state.homeMonth + 1).padStart(2, "0")}`;
+      populateAdvanceMonthOptions(defaultYM);
       inpAdvNote.value = "";
       advanceModal.classList.add("open");
       setTimeout(() => inpAdvAmount.focus(), 50);
@@ -1610,10 +1805,11 @@
       btn.disabled = true;
       btn.textContent = "Сохраняем...";
       try {
+        const forMonth = document.getElementById("inpAdvForMonth").value || advanceDate.slice(0, 7);
         const res = await fetch("/api/advances", {
           method: "POST",
           headers: apiHeaders(),
-          body: JSON.stringify({ amount, advanceDate, note })
+          body: JSON.stringify({ amount, advanceDate, forMonth, note })
         });
         if (!res.ok) throw new Error();
         advanceModal.classList.remove("open");
@@ -1627,6 +1823,31 @@
         btn.disabled = false;
         btn.textContent = "Сохранить";
       }
+    });
+
+    // Home month navigation & Crazy main paid button
+    document.getElementById("homePrev").addEventListener("click", () => {
+      haptic("light");
+      state.homeMonth--;
+      if (state.homeMonth < 0) { state.homeMonth = 11; state.homeYear--; }
+      renderHome();
+    });
+
+    document.getElementById("homeNext").addEventListener("click", () => {
+      haptic("light");
+      state.homeMonth++;
+      if (state.homeMonth > 11) { state.homeMonth = 0; state.homeYear++; }
+      renderHome();
+    });
+
+    document.getElementById("btnCrazyMainPaid").addEventListener("click", (e) => {
+      toggleCrazyPaid(e.currentTarget.dataset.crazyKey);
+    });
+
+    document.getElementById("btnCancelEdit").addEventListener("click", () => {
+      haptic("light");
+      resetShiftForm();
+      switchTab("history");
     });
 
     // Calendar navigation
@@ -1697,24 +1918,19 @@
           penaltyReason: document.getElementById("inpReason").value.trim() || null
         };
 
-        const res = await fetch("/api/shifts", {
-          method: "POST",
+        const isEdit = !!state.editingShiftId;
+        const url = isEdit ? `/api/shifts/${encodeURIComponent(state.editingShiftId)}` : "/api/shifts";
+        const res = await fetch(url, {
+          method: isEdit ? "PUT" : "POST",
           headers: apiHeaders(),
           body: JSON.stringify(body)
         });
         if (!res.ok) throw new Error();
 
-        state.form = { drink: 0, phone: 0, buyout: 0 };
-        document.getElementById("valDrink").textContent = "0";
-        document.getElementById("valPhone").textContent = "0";
-        document.getElementById("valBuyout").textContent = "0";
-        document.getElementById("inpTips").value = "0";
-        document.getElementById("inpPenalty").value = "0";
-        document.getElementById("inpReason").value = "";
-        updateFormTotal();
+        resetShiftForm();
 
         haptic("success");
-        showToast("Смена сохранена!");
+        showToast(isEdit ? "Смена обновлена!" : "Смена сохранена!");
         state.selectedDate = shiftDate;
         await loadAllShifts();
         switchTab("home");
