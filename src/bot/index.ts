@@ -20,8 +20,13 @@ export const bot = new Bot(token);
 const pendingShifts = new Map<string, ShiftInput>();
 
 function getTodayInfo() {
-  const now = new Date();
-  const todayISO = now.toISOString().slice(0, 10);
+  const offsetHours = 10; // GMT+10
+  const local = new Date(Date.now() + offsetHours * 60 * 60 * 1000);
+  // Барный день: до 10:00 утра смена относится к предыдущему дню
+  if (local.getUTCHours() < 10) {
+    local.setUTCDate(local.getUTCDate() - 1);
+  }
+  const todayISO = local.toISOString().slice(0, 10);
   const days = [
     "воскресенье",
     "понедельник",
@@ -31,7 +36,7 @@ function getTodayInfo() {
     "пятница",
     "суббота",
   ];
-  return { todayISO, dayOfWeekRu: days[now.getDay()] };
+  return { todayISO, dayOfWeekRu: days[local.getUTCDay()] };
 }
 
 function fmt(n: number) {

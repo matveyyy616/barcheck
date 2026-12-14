@@ -38,6 +38,7 @@
     body {
       margin: 0;
       padding: 0;
+      padding-top: calc(var(--tg-safe-area-inset-top, 0px) + var(--tg-content-safe-area-inset-top, 0px));
       background: var(--bg);
       color: var(--text);
       font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
@@ -869,6 +870,11 @@
     if (tg) {
       tg.ready();
       tg.expand();
+      try {
+        if (typeof tg.requestFullscreen === "function") {
+          tg.requestFullscreen();
+        }
+      } catch (e) {}
       try { tg.setHeaderColor("#09090D"); tg.setBackgroundColor("#09090D"); } catch (e) {}
     }
 
@@ -971,14 +977,30 @@
       }
     }
 
+    function getBarNow() {
+      const d = new Date();
+      if (d.getHours() < 10) {
+        d.setDate(d.getDate() - 1);
+      }
+      return d;
+    }
+
     function filterByPeriod(shifts, period) {
       if (period === "all") return shifts;
-      const now = new Date();
+      const now = getBarNow();
       if (period === "week") {
         const d = new Date(now);
-        d.setDate(d.getDate() - 6);
+        const day = d.getDay(); // 0 = Вс, 1 = Пн, ..., 6 = Сб
+        const diff = day === 0 ? -6 : 1 - day;
+        d.setDate(d.getDate() + diff);
         const from = toISODate(d);
-        return shifts.filter(s => (s.shiftDate || "") >= from);
+        const sun = new Date(d);
+        sun.setDate(sun.getDate() + 6);
+        const to = toISODate(sun);
+        return shifts.filter(s => {
+          const sd = s.shiftDate || "";
+          return sd >= from && sd <= to;
+        });
       }
       if (period === "month") {
         const prefix = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
@@ -989,7 +1011,7 @@
 
     function renderHome() {
       const list = filterByPeriod(state.allShifts, state.period);
-      const labels = { week: "Доход за 7 дней", month: "Доход за этот месяц", all: "Доход за всё время" };
+      const labels = { week: "Доход за неделю (Пн–Вс)", month: "Доход за этот месяц", all: "Доход за всё время" };
       document.getElementById("heroPeriodLabel").textContent = labels[state.period];
 
       let hours = 0, rate = 0, drinks = 0, drinkMoney = 0, phones = 0, buyouts = 0, vipMoney = 0, tips = 0, penalty = 0, total = 0;
@@ -1013,10 +1035,13 @@
       document.getElementById("heroHours").textContent = `⏱ ${Math.round(hours * 100) / 100} ч`;
 
       const crazy = drinkMoney + vipMoney;
-      const gross = Math.max(1, rate + crazy + tips);
-      const pRate = Math.round((rate / gross) * 100);
-      const pCrazy = Math.round((crazy / gross) * 100);
-      const pTips = Math.max(0, 100 - pRate - pCrazy);
+      const gross = rate + crazy + tips;
+      let pRate = 0, pCrazy = 0, pTips = 0;
+      if (gross > 0) {
+        pRate = Math.round((rate / gross) * 100);
+        pCrazy = Math.round((crazy / gross) * 100);
+        pTips = Math.max(0, 100 - pRate - pCrazy);
+      }
 
       document.getElementById("barRate").style.width = pRate + "%";
       document.getElementById("barCrazy").style.width = pCrazy + "%";
