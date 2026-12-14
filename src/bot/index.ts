@@ -115,8 +115,7 @@ bot.on("message:text", async (ctx) => {
         .text("✅ Сохранить", `save_adv:${draftId}`)
         .text("❌ Отмена", `cancel_adv:${draftId}`);
 
-      await ctx.reply(lines.join("
-"), {
+      await ctx.reply(lines.join("\n"), {
         parse_mode: "Markdown",
         reply_markup: kb,
       });
@@ -184,8 +183,7 @@ bot.on("message:text", async (ctx) => {
         .text("✅ Сохранить", `save:${draftId}`)
         .text("❌ Отмена", `cancel:${draftId}`);
 
-      await ctx.reply(lines.join("
-"), {
+      await ctx.reply(lines.join("\n"), {
         parse_mode: "Markdown",
         reply_markup: kb,
       });
@@ -230,8 +228,7 @@ bot.on("message:text", async (ctx) => {
         `💰 *Общий доход: ${fmt(totals.totalEarned)}* (реальный час: ${fmt(totals.realHourlyRate)}/ч)`
       );
 
-      await ctx.reply(lines.join("
-"), { parse_mode: "Markdown" });
+      await ctx.reply(lines.join("\n"), { parse_mode: "Markdown" });
       return;
     }
 

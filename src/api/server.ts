@@ -22,8 +22,7 @@ function verifyTelegramInitData(initData: string, botToken: string): bigint | nu
     const dataCheckString = Array.from(params.entries())
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([k, v]) => `${k}=${v}`)
-      .join("
-");
+      .join("\n");
 
     const secretKey = crypto
       .createHmac("sha256", "WebAppData")
