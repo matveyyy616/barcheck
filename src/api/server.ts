@@ -3,7 +3,9 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import crypto from "node:crypto";
 import {
+  createAdvance,
   createShift,
+  deleteAdvance,
   deleteShift,
   getStatsByRange,
 } from "../services/shiftService.js";
@@ -20,7 +22,8 @@ function verifyTelegramInitData(initData: string, botToken: string): bigint | nu
     const dataCheckString = Array.from(params.entries())
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([k, v]) => `${k}=${v}`)
-      .join("\n");
+      .join("
+");
 
     const secretKey = crypto
       .createHmac("sha256", "WebAppData")
@@ -77,5 +80,27 @@ app.delete("/api/shifts/:id", async (c) => {
   const userId = getUserIdFromRequest(c);
   const id = c.req.param("id");
   await deleteShift(userId, id);
+  return c.json({ ok: true });
+});
+
+app.post("/api/advances", async (c) => {
+  const userId = getUserIdFromRequest(c);
+  const body = await c.req.json();
+  const amount = Math.round(Number(body.amount) || 0);
+  if (amount <= 0 || !body.advanceDate) {
+    return c.json({ error: "Укажи сумму и дату аванса" }, 400);
+  }
+  const created = await createAdvance(userId, {
+    advanceDate: String(body.advanceDate),
+    amount,
+    note: body.note ? String(body.note) : null,
+  });
+  return c.json(created, 201);
+});
+
+app.delete("/api/advances/:id", async (c) => {
+  const userId = getUserIdFromRequest(c);
+  const id = c.req.param("id");
+  await deleteAdvance(userId, id);
   return c.json({ ok: true });
 });

@@ -2,10 +2,12 @@ import { Bot, InlineKeyboard } from "grammy";
 import { parseUserMessage } from "../ai/parser.js";
 import {
   calculateShiftMoney,
+  createAdvance,
   createShift,
   ensureUser,
   getStatsByRange,
   RATES,
+  type AdvanceInput,
   type ShiftInput,
 } from "../services/shiftService.js";
 
@@ -16,8 +18,9 @@ if (!token) {
 
 export const bot = new Bot(token);
 
-// Временное хранилище черновиков смен перед нажатием «Сохранить»
+// Временное хранилище черновиков смен и авансов перед нажатием «Сохранить»
 const pendingShifts = new Map<string, ShiftInput>();
+const pendingAdvances = new Map<string, AdvanceInput>();
 
 function getTodayInfo() {
   const offsetHours = 10; // GMT+10
@@ -54,11 +57,20 @@ bot.command("start", async (ctx) => {
   }
 
   await ctx.reply(
-    `Привет! Я **БарЧек AI** — твой личный учёт смен.\n\n` +
-      `Просто пиши мне в чат после смены, например:\n` +
-      `• _«с 7 вечера до 6 утра 7 выпить и 1200 чай»_\n` +
-      `• _«8 часов, 1 выкуп, 2 номера, штраф 500 бой»_\n\n` +
-      `Или спрашивай статистику:\n` +
+    `Привет! Я **БарЧек AI** — твой личный учёт смен.
+
+` +
+      `Просто пиши мне в чат после смены, например:
+` +
+      `• _«с 7 вечера до 6 утра 7 выпить и 1200 чай»_
+` +
+      `• _«8 часов, 1 выкуп, 2 номера, штраф 500 бой»_
+` +
+      `• _«взял аванс 10000»_
+
+` +
+      `Или спрашивай статистику:
+` +
       `• _«сколько выпить было в прошлую субботу?»_`,
     { parse_mode: "Markdown", reply_markup: kb }
   );
@@ -72,6 +84,44 @@ bot.on("message:text", async (ctx) => {
 
   try {
     const result = await parseUserMessage(text, todayISO, dayOfWeekRu);
+
+    if (result.intent === "ADD_ADVANCE") {
+      if (!result.is_complete || !result.advance_amount || result.advance_amount <= 0) {
+        await ctx.reply(
+          result.clarifying_question ||
+            "Не понял сумму аванса. Напиши, например: «взял аванс 10000»."
+        );
+        return;
+      }
+
+      const draft: AdvanceInput = {
+        advanceDate: result.advance_date || todayISO,
+        amount: Math.round(result.advance_amount),
+        note: result.advance_note ?? null,
+      };
+
+      const draftId = `${ctx.from.id}_${Date.now()}`;
+      pendingAdvances.set(draftId, draft);
+
+      const lines = [
+        `💸 *Проверь аванс за ${draft.advanceDate}:*`,
+        `• Сумма: *${fmt(draft.amount)}*`,
+      ];
+      if (draft.note) {
+        lines.push(`• Комментарий: ${draft.note}`);
+      }
+
+      const kb = new InlineKeyboard()
+        .text("✅ Сохранить", `save_adv:${draftId}`)
+        .text("❌ Отмена", `cancel_adv:${draftId}`);
+
+      await ctx.reply(lines.join("
+"), {
+        parse_mode: "Markdown",
+        reply_markup: kb,
+      });
+      return;
+    }
 
     if (result.intent === "ADD_SHIFT") {
       if (!result.is_complete || !result.hours || result.hours <= 0) {
@@ -134,7 +184,8 @@ bot.on("message:text", async (ctx) => {
         .text("✅ Сохранить", `save:${draftId}`)
         .text("❌ Отмена", `cancel:${draftId}`);
 
-      await ctx.reply(lines.join("\n"), {
+      await ctx.reply(lines.join("
+"), {
         parse_mode: "Markdown",
         reply_markup: kb,
       });
@@ -146,7 +197,7 @@ bot.on("message:text", async (ctx) => {
       const to = result.query_date_to || undefined;
       const { totals } = await getStatsByRange(userId, from, to);
 
-      if (totals.shiftsCount === 0) {
+      if (totals.shiftsCount === 0 && totals.advancesTotal === 0) {
         await ctx.reply(
           `За период ${from || "..."} — ${to || "..."} сохранённых смен не найдено.`
         );
@@ -154,31 +205,45 @@ bot.on("message:text", async (ctx) => {
       }
 
       const periodLabel =
-        from && to && from === to ? `за ${from}` : `за период ${from || "начало"} — ${to || "сегодня"}`;
+        from && to && from === to
+          ? `за ${from}`
+          : `за период ${from || "начало"} — ${to || "сегодня"}`;
 
-      const reply = [
+      const lines = [
         `📊 *Статистика ${periodLabel}* (смен: ${totals.shiftsCount}):`,
         `• Часы: ${totals.hours} ч → *${fmt(totals.rateEarned)}*`,
         `• Выпить: ${totals.drinkCount} шт. → *${fmt(totals.drinkEarned)}*`,
         `• Номера: ${totals.phoneCount} шт. → *${fmt(totals.phoneEarned)}*`,
         `• Выкупы: ${totals.buyoutCount} шт. → *${fmt(totals.buyoutEarned)}*`,
-        `• Чаевые: *${fmt(totals.tips)}*`,
+        `• Чаевые (на руках): *${fmt(totals.tips)}*`,
         `• Штрафы: *-${fmt(totals.penalty)}*`,
-        `——————————`,
-        `💰 *Итого: ${fmt(totals.totalEarned)}* (реальный час: ${fmt(totals.realHourlyRate)}/ч)`,
-      ].join("\n");
+      ];
 
-      await ctx.reply(reply, { parse_mode: "Markdown" });
+      if (totals.advancesTotal > 0) {
+        lines.push(`• Взято авансом: *-${fmt(totals.advancesTotal)}*`);
+      }
+
+      lines.push(`——————————`);
+      lines.push(`💳 *К выдаче в ЗП (ставка − штрафы − авансы): ${fmt(totals.salaryRemaining)}*`);
+      lines.push(`🔥 *Крейзи-меню (по пятницам): ${fmt(totals.crazyEarned)}*`);
+      lines.push(
+        `💰 *Общий доход: ${fmt(totals.totalEarned)}* (реальный час: ${fmt(totals.realHourlyRate)}/ч)`
+      );
+
+      await ctx.reply(lines.join("
+"), { parse_mode: "Markdown" });
       return;
     }
 
     await ctx.reply(
       result.reply ||
-        "Напиши мне данные о смене (например: «8 часов, 5 выпить, 1000 чай») или спроси статистику."
+        "Напиши мне данные о смене (например: «8 часов, 5 выпить, 1000 чай»), аванс («аванс 10000») или спроси статистику."
     );
   } catch (err) {
     console.error("AI/Bot error:", err);
-    await ctx.reply("Произошла ошибка при разборе сообщения. Проверь GEMINI_API_KEY или попробуй ещё раз.");
+    await ctx.reply(
+      "Произошла ошибка при разборе сообщения. Проверь GEMINI_API_KEY или попробуй ещё раз."
+    );
   }
 });
 
@@ -205,4 +270,29 @@ bot.callbackQuery(/^cancel:(.+)$/, async (ctx) => {
   await ctx.editMessageReplyMarkup({ reply_markup: undefined });
   await ctx.answerCallbackQuery({ text: "Отменено" });
   await ctx.reply("❌ Запись отменена.");
+});
+
+bot.callbackQuery(/^save_adv:(.+)$/, async (ctx) => {
+  const draftId = ctx.match[1];
+  const draft = pendingAdvances.get(draftId);
+
+  if (!draft || !ctx.from) {
+    await ctx.answerCallbackQuery({ text: "Черновик устарел", show_alert: true });
+    return;
+  }
+
+  await createAdvance(BigInt(ctx.from.id), draft);
+  pendingAdvances.delete(draftId);
+
+  await ctx.editMessageReplyMarkup({ reply_markup: undefined });
+  await ctx.answerCallbackQuery({ text: "Аванс сохранён!" });
+  await ctx.reply(`✅ Аванс ${fmt(draft.amount)} учтён в расчётке ЗП.`);
+});
+
+bot.callbackQuery(/^cancel_adv:(.+)$/, async (ctx) => {
+  const draftId = ctx.match[1];
+  pendingAdvances.delete(draftId);
+  await ctx.editMessageReplyMarkup({ reply_markup: undefined });
+  await ctx.answerCallbackQuery({ text: "Отменено" });
+  await ctx.reply("❌ Запись аванса отменена.");
 });

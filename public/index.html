@@ -637,6 +637,45 @@
     }
     .toast.show { transform: translateX(-50%) translateY(0); }
 
+    /* Payout / Advance Card */
+    .payout-main {
+      font-size: 26px;
+      font-weight: 800;
+      letter-spacing: -0.5px;
+      margin: 6px 0 12px;
+      color: var(--green);
+    }
+    .payout-main.neg { color: var(--red); }
+    .payout-main.gold { color: var(--gold); margin-bottom: 4px; }
+    .crazy-sub {
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 12px;
+    }
+    .payout-rows {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      border-top: 1px solid var(--border);
+      padding-top: 10px;
+      font-size: 13px;
+    }
+    .payout-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      color: var(--muted);
+    }
+    .payout-row b { color: var(--text); font-weight: 600; }
+    .shift-item.adv-item {
+      border-color: rgba(245, 158, 11, 0.28);
+    }
+    .adv-sum {
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--gold);
+    }
+
     .empty-state {
       text-align: center;
       color: var(--muted);
@@ -647,6 +686,23 @@
 </head>
 <body>
   <div id="toast" class="toast">Сохранено</div>
+
+  <!-- Модальное окно аванса -->
+  <div id="advanceModal" class="modal-backdrop">
+    <div class="modal-box">
+      <div class="modal-title">💸 Записать аванс</div>
+      <label class="form-label" for="inpAdvAmount">Сумма (₽)</label>
+      <input type="number" id="inpAdvAmount" class="input" min="100" step="500" placeholder="10000" />
+      <label class="form-label" for="inpAdvDate" style="margin-top:10px;">Дата</label>
+      <input type="date" id="inpAdvDate" class="input" />
+      <label class="form-label" for="inpAdvNote" style="margin-top:10px;">Комментарий (необязательно)</label>
+      <input type="text" id="inpAdvNote" class="input" placeholder="Например: наличкой" />
+      <div class="modal-actions">
+        <button type="button" class="ghost-btn" id="btnCancelAdv">Отмена</button>
+        <button type="button" class="primary-btn" id="btnSaveAdv" style="padding:10px; font-size:14px;">Сохранить</button>
+      </div>
+    </div>
+  </div>
 
   <!-- Модальное окно цели -->
   <div id="goalModal" class="modal-backdrop">
@@ -685,6 +741,29 @@
           <span class="pill green" id="heroRealRate">⚡ 0 ₽/ч реально</span>
           <span class="pill" id="heroHours">⏱ 0 ч</span>
         </div>
+      </div>
+
+      <div class="card">
+        <div class="goal-head" style="margin-bottom:2px;">
+          <span>💳 К выдаче в ЗП (Ставка)</span>
+          <button class="goal-edit" id="btnAddAdvance">+ Аванс</button>
+        </div>
+        <div class="payout-main" id="payoutRemaining">0 ₽</div>
+        <div class="payout-rows">
+          <div class="payout-row"><span>Начислено (ставка − штрафы)</span><b id="payoutAccrued">0 ₽</b></div>
+          <div class="payout-row"><span>Взято авансом</span><b id="payoutAdvances" style="color:var(--gold)">0 ₽</b></div>
+          <div class="payout-row"><span>Чай на руках (отдельно)</span><b id="payoutTips" style="color:var(--green)">0 ₽</b></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="goal-head" style="margin-bottom:2px;">
+          <span>🔥 Крейзи к выплате</span>
+          <span style="font-size:12px; color:var(--muted);" id="crazyNextTitle">Ближайшая пт</span>
+        </div>
+        <div class="payout-main gold" id="crazyNextAmount">0 ₽</div>
+        <div class="crazy-sub" id="crazyNextRange">за позапрошлую неделю</div>
+        <div class="payout-rows" id="crazyScheduleRows"></div>
       </div>
 
       <div class="card">
@@ -897,8 +976,10 @@
       calMonth: new Date().getMonth(),
       selectedDate: toISODate(new Date()),
       goal: Number(localStorage.getItem("barcheck_goal")) || 150000,
+      allAdvances: [],
       form: { drink: 0, phone: 0, buyout: 0 },
-      confirmDeleteId: null
+      confirmDeleteId: null,
+      confirmDeleteAdvId: null
     };
 
     function haptic(type = "light") {
@@ -971,6 +1052,8 @@
         const data = await res.json();
         const rawShifts = Array.isArray(data.shifts) ? data.shifts : [];
         state.allShifts = rawShifts.map(calcShift).sort((a, b) => (b.shiftDate || "").localeCompare(a.shiftDate || ""));
+        const rawAdv = Array.isArray(data.advances) ? data.advances : [];
+        state.allAdvances = rawAdv.map(a => ({ ...a, amount: Number(a.amount) || 0 })).sort((a, b) => (b.advanceDate || "").localeCompare(a.advanceDate || ""));
         renderAll();
       } catch (e) {
         showToast("Не удалось загрузить данные");
@@ -985,8 +1068,8 @@
       return d;
     }
 
-    function filterByPeriod(shifts, period) {
-      if (period === "all") return shifts;
+    function filterByPeriod(items, period, dateKey = "shiftDate") {
+      if (period === "all") return items;
       const now = getBarNow();
       if (period === "week") {
         const d = new Date(now);
@@ -997,16 +1080,16 @@
         const sun = new Date(d);
         sun.setDate(sun.getDate() + 6);
         const to = toISODate(sun);
-        return shifts.filter(s => {
-          const sd = s.shiftDate || "";
+        return items.filter(s => {
+          const sd = s[dateKey] || "";
           return sd >= from && sd <= to;
         });
       }
       if (period === "month") {
         const prefix = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
-        return shifts.filter(s => (s.shiftDate || "").startsWith(prefix));
+        return items.filter(s => (s[dateKey] || "").startsWith(prefix));
       }
-      return shifts;
+      return items;
     }
 
     function renderHome() {
@@ -1065,6 +1148,79 @@
       document.getElementById("tileVipSub").textContent = `${phones} ном · ${buyouts} вык`;
       document.getElementById("tileTips").textContent = fmtMoney(tips);
       document.getElementById("tilePenaltySub").textContent = `Штрафы: −${fmtMoney(penalty)}`;
+
+      const advList = filterByPeriod(state.allAdvances, state.period, "advanceDate");
+      const advTotal = advList.reduce((acc, a) => acc + a.amount, 0);
+      const salaryAccrued = rate - penalty;
+      const salaryRemaining = salaryAccrued - advTotal;
+      const remEl = document.getElementById("payoutRemaining");
+      remEl.textContent = fmtMoney(salaryRemaining);
+      remEl.classList.toggle("neg", salaryRemaining < 0);
+      document.getElementById("payoutAccrued").textContent = fmtMoney(salaryAccrued);
+      document.getElementById("payoutAdvances").textContent = advTotal > 0 ? `−${fmtMoney(advTotal)}` : "0 ₽";
+      document.getElementById("payoutTips").textContent = fmtMoney(tips);
+
+      renderCrazyPayouts();
+    }
+
+    function fmtShortDayMonth(d) {
+      return `${d.getDate()} ${MONTHS_GEN[d.getMonth()]}`;
+    }
+
+    function addDays(dateObj, days) {
+      const d = new Date(dateObj);
+      d.setDate(d.getDate() + days);
+      return d;
+    }
+
+    function sumCrazyBetween(fromISO, toISO) {
+      let sum = 0;
+      for (const s of state.allShifts) {
+        const sd = s.shiftDate || "";
+        if (sd >= fromISO && sd <= toISO) {
+          sum += s.crazyEarned;
+        }
+      }
+      return sum;
+    }
+
+    function renderCrazyPayouts() {
+      const now = getBarNow();
+      const day = now.getDay(); // 0 = Вс, 1 = Пн ... 5 = Пт, 6 = Сб
+      const daysUntilFri = (5 - day + 7) % 7;
+      const f1 = addDays(now, daysUntilFri);
+      const f2 = addDays(f1, 7);
+      const f3 = addDays(f1, 14);
+      const isWeekend = day === 0 || day === 6;
+
+      function buildBucket(friDate, title) {
+        const mon = addDays(friDate, -18);
+        const sun = addDays(friDate, -12);
+        const sum = sumCrazyBetween(toISODate(mon), toISODate(sun));
+        return {
+          title,
+          friLabel: fmtShortDayMonth(friDate),
+          rangeLabel: `${fmtShortDayMonth(mon)} – ${fmtShortDayMonth(sun)}`,
+          sum
+        };
+      }
+
+      const b1 = buildBucket(f1, "Ближайшая пт");
+      const nextBuckets = isWeekend
+        ? [buildBucket(f2, "В работе")]
+        : [buildBucket(f2, "Через неделю"), buildBucket(f3, "В работе")];
+
+      document.getElementById("crazyNextTitle").textContent = `В пятницу, ${b1.friLabel}`;
+      document.getElementById("crazyNextAmount").textContent = fmtMoney(b1.sum);
+      document.getElementById("crazyNextRange").textContent = `за неделю ${b1.rangeLabel}`;
+
+      const rowsEl = document.getElementById("crazyScheduleRows");
+      rowsEl.innerHTML = nextBuckets.map(b => `
+        <div class="payout-row">
+          <span>${b.title} (${b.friLabel}) · ${b.rangeLabel}</span>
+          <b style="color:var(--gold)">${fmtMoney(b.sum)}</b>
+        </div>
+      `).join("");
     }
 
     function renderCalendar() {
@@ -1255,14 +1411,88 @@
       });
     }
 
+    function buildAdvanceCardHTML(a) {
+      const isConfirm = state.confirmDeleteAdvId === a.id;
+      const delBlock = isConfirm
+        ? `<div class="confirm-row">
+            <button type="button" class="ghost-btn" data-cancel-del-adv="${a.id}">Отмена</button>
+            <button type="button" class="danger-btn" data-confirm-del-adv="${a.id}">Точно удалить</button>
+          </div>`
+        : `<button type="button" class="danger-btn" style="margin-top:10px;" data-ask-del-adv="${a.id}">Удалить аванс</button>`;
+
+      return `
+        <div class="shift-item adv-item ${isConfirm ? "open" : ""}" data-adv-id="${a.id}">
+          <div class="shift-top">
+            <div class="shift-date">💸 Аванс · ${fmtDateRu(a.advanceDate)}</div>
+            <div class="adv-sum">−${fmtMoney(a.amount)}</div>
+          </div>
+          ${a.note ? `<div class="shift-meta"><span>${a.note}</span></div>` : `<div class="shift-meta"><span>Вычитается из ЗП</span></div>`}
+          <div class="shift-details">
+            <div class="detail-line"><span>Сумма аванса</span><b style="color:var(--gold)">−${fmtMoney(a.amount)}</b></div>
+            ${a.note ? `<div class="detail-line"><span>Комментарий</span><b>${a.note}</b></div>` : ""}
+            ${delBlock}
+          </div>
+        </div>`;
+    }
+
+    function bindAdvanceCardEvents(container) {
+      container.querySelectorAll("[data-ask-del-adv]").forEach(btn => {
+        btn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          haptic("medium");
+          state.confirmDeleteAdvId = btn.dataset.askDelAdv;
+          renderAll();
+        });
+      });
+
+      container.querySelectorAll("[data-cancel-del-adv]").forEach(btn => {
+        btn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          state.confirmDeleteAdvId = null;
+          renderAll();
+        });
+      });
+
+      container.querySelectorAll("[data-confirm-del-adv]").forEach(btn => {
+        btn.addEventListener("click", async (e) => {
+          e.stopPropagation();
+          const id = btn.dataset.confirmDelAdv;
+          btn.disabled = true;
+          btn.textContent = "Удаляем...";
+          try {
+            const res = await fetch(`/api/advances/${encodeURIComponent(id)}`, {
+              method: "DELETE",
+              headers: apiHeaders()
+            });
+            if (!res.ok) throw new Error();
+            state.confirmDeleteAdvId = null;
+            haptic("success");
+            showToast("Аванс удалён");
+            await loadAllShifts();
+          } catch {
+            haptic("error");
+            showToast("Ошибка удаления");
+          }
+        });
+      });
+    }
+
     function renderHistory() {
       const el = document.getElementById("historyList");
-      if (state.allShifts.length === 0) {
+      const combined = [
+        ...state.allShifts.map(s => ({ type: "shift", date: s.shiftDate || "", item: s })),
+        ...state.allAdvances.map(a => ({ type: "advance", date: a.advanceDate || "", item: a }))
+      ].sort((a, b) => b.date.localeCompare(a.date));
+
+      if (combined.length === 0) {
         el.innerHTML = `<div class="empty-state">Пока нет сохранённых смен.<br/>Нажми «+» внизу или напиши боту в чат!</div>`;
         return;
       }
-      el.innerHTML = state.allShifts.map(s => buildShiftCardHTML(s, false)).join("");
+      el.innerHTML = combined
+        .map(entry => entry.type === "shift" ? buildShiftCardHTML(entry.item, false) : buildAdvanceCardHTML(entry.item))
+        .join("");
       bindShiftCardEvents(el);
+      bindAdvanceCardEvents(el);
     }
 
     function updateFormTotal() {
@@ -1344,6 +1574,61 @@
       }
     });
 
+    // Advance Modal
+    const advanceModal = document.getElementById("advanceModal");
+    const inpAdvAmount = document.getElementById("inpAdvAmount");
+    const inpAdvDate = document.getElementById("inpAdvDate");
+    const inpAdvNote = document.getElementById("inpAdvNote");
+
+    document.getElementById("btnAddAdvance").addEventListener("click", () => {
+      haptic("light");
+      inpAdvAmount.value = "";
+      inpAdvDate.value = toISODate(getBarNow());
+      inpAdvNote.value = "";
+      advanceModal.classList.add("open");
+      setTimeout(() => inpAdvAmount.focus(), 50);
+    });
+
+    document.getElementById("btnCancelAdv").addEventListener("click", () => {
+      advanceModal.classList.remove("open");
+    });
+
+    advanceModal.addEventListener("click", (e) => {
+      if (e.target === advanceModal) advanceModal.classList.remove("open");
+    });
+
+    document.getElementById("btnSaveAdv").addEventListener("click", async () => {
+      const amount = Number(String(inpAdvAmount.value).replace(/\s+/g, ""));
+      const advanceDate = inpAdvDate.value || toISODate(getBarNow());
+      const note = inpAdvNote.value.trim() || null;
+      if (!amount || amount <= 0) {
+        haptic("error");
+        showToast("Введи сумму аванса");
+        return;
+      }
+      const btn = document.getElementById("btnSaveAdv");
+      btn.disabled = true;
+      btn.textContent = "Сохраняем...";
+      try {
+        const res = await fetch("/api/advances", {
+          method: "POST",
+          headers: apiHeaders(),
+          body: JSON.stringify({ amount, advanceDate, note })
+        });
+        if (!res.ok) throw new Error();
+        advanceModal.classList.remove("open");
+        haptic("success");
+        showToast("Аванс сохранён!");
+        await loadAllShifts();
+      } catch {
+        haptic("error");
+        showToast("Ошибка при сохранении");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Сохранить";
+      }
+    });
+
     // Calendar navigation
     document.getElementById("calPrev").addEventListener("click", () => {
       haptic("light");
@@ -1360,7 +1645,7 @@
     });
 
     // Form presets & steppers
-    document.getElementById("inpDate").value = toISODate(new Date());
+    document.getElementById("inpDate").value = toISODate(getBarNow());
 
     document.querySelectorAll(".preset-btn").forEach(btn => {
       btn.addEventListener("click", () => {

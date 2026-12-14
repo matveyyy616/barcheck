@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 export const ShiftParseSchema = z.object({
-  intent: z.enum(["ADD_SHIFT", "QUERY_STATS", "OTHER"]),
+  intent: z.enum(["ADD_SHIFT", "ADD_ADVANCE", "QUERY_STATS", "OTHER"]),
   // Поля для ADD_SHIFT
   is_complete: z.boolean().optional(),
   clarifying_question: z.string().nullable().optional(),
@@ -15,6 +15,10 @@ export const ShiftParseSchema = z.object({
   tips: z.number().optional(),
   penalty: z.number().optional(),
   penalty_reason: z.string().nullable().optional(),
+  // Поля для ADD_ADVANCE
+  advance_amount: z.number().optional(),
+  advance_date: z.string().nullable().optional(),
+  advance_note: z.string().nullable().optional(),
   // Поля для QUERY_STATS
   query_date_from: z.string().nullable().optional(),
   query_date_to: z.string().nullable().optional(),
