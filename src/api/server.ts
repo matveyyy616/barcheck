@@ -1,0 +1,81 @@
+import { Hono } from "hono";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import crypto from "node:crypto";
+import {
+  createShift,
+  deleteShift,
+  getStatsByRange,
+} from "../services/shiftService.js";
+
+export const app = new Hono();
+
+function verifyTelegramInitData(initData: string, botToken: string): bigint | null {
+  try {
+    const params = new URLSearchParams(initData);
+    const hash = params.get("hash");
+    if (!hash) return null;
+    params.delete("hash");
+
+    const dataCheckString = Array.from(params.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([k, v]) => `${k}=${v}`)
+      .join("\n");
+
+    const secretKey = crypto
+      .createHmac("sha256", "WebAppData")
+      .update(botToken)
+      .digest();
+    const calculatedHash = crypto
+      .createHmac("sha256", secretKey)
+      .update(dataCheckString)
+      .digest("hex");
+
+    if (calculatedHash !== hash) return null;
+
+    const userRaw = params.get("user");
+    if (!userRaw) return null;
+    const user = JSON.parse(userRaw);
+    return BigInt(user.id);
+  } catch {
+    return null;
+  }
+}
+
+function getUserIdFromRequest(c: any): bigint {
+  const initData = c.req.header("x-telegram-init-data");
+  const botToken = process.env.BOT_TOKEN || "";
+  if (initData && botToken) {
+    const verified = verifyTelegramInitData(initData, botToken);
+    if (verified) return verified;
+  }
+  // Фолбэк для локального теста в браузере
+  return BigInt(1);
+}
+
+app.get("/", (c) => {
+  const html = readFileSync(join(process.cwd(), "public", "index.html"), "utf-8");
+  return c.html(html);
+});
+
+app.get("/api/stats", async (c) => {
+  const userId = getUserIdFromRequest(c);
+  const from = c.req.query("from");
+  const to = c.req.query("to");
+  const data = await getStatsByRange(userId, from, to);
+  return c.json(data);
+});
+
+app.post("/api/shifts", async (c) => {
+  const userId = getUserIdFromRequest(c);
+  const body = await c.req.json();
+  const created = await createShift(userId, body);
+  return c.json({ ...created, userId: created.userId.toString() }, 201);
+});
+
+app.delete("/api/shifts/:id", async (c) => {
+  const userId = getUserIdFromRequest(c);
+  const id = c.req.param("id");
+  await deleteShift(userId, id);
+  return c.json({ ok: true });
+});

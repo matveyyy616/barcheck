@@ -1,0 +1,47 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           BigInt   @id
+  timezone     String   @default("Europe/Moscow")
+  hourlyRate   Int      @default(300)
+  drinkPrice   Int      @default(450)
+  buyoutPrice  Int      @default(9000)
+  phonePrice   Int      @default(4500)
+  createdAt    DateTime @default(now())
+  shifts       Shift[]
+}
+
+model Shift {
+  id             String   @id @default(cuid())
+  userId         BigInt
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  shiftDate      String   // YYYY-MM-DD
+  startTime      String?  // "19:00"
+  endTime        String?  // "06:00"
+  hours          Float
+
+  rateEarned     Int
+  drinkCount     Int      @default(0)
+  buyoutCount    Int      @default(0)
+  phoneCount     Int      @default(0)
+  crazyEarned    Int
+
+  tips           Int      @default(0)
+  penalty        Int      @default(0)
+  penaltyReason  String?
+  totalEarned    Int
+
+  payoutReceived Int?
+  rawText        String?
+  createdAt      DateTime @default(now())
+
+  @@index([userId, shiftDate])
+}

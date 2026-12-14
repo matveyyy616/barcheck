@@ -1,0 +1,119 @@
+import { ShiftParseSchema, type AIParseResult } from "./schemas.js";
+
+let cachedModel: string | null = null;
+
+async function getGroqModel(apiKey: string): Promise<string> {
+  if (cachedModel) return cachedModel;
+
+  try {
+    const res = await fetch("https://api.groq.com/openai/v1/models", {
+      headers: { Authorization: `Bearer ${apiKey}` },
+    });
+    if (res.ok) {
+      const data: any = await res.json();
+      const ids: string[] = (data?.data || [])
+        .map((m: any) => String(m.id || ""))
+        .filter(
+          (id: string) =>
+            id &&
+            !/whisper|tts|guard|embed|moderation|playai|orpheus|allam/i.test(id)
+        );
+
+      const preferred = [
+        "llama-3.3-70b-versatile",
+        "meta-llama/llama-4-scout-17b-16e-instruct",
+        "meta-llama/llama-4-maverick-17b-128e-instruct",
+        "llama-3.1-8b-instant",
+        "openai/gpt-oss-120b",
+        "openai/gpt-oss-20b",
+        "qwen/qwen3-32b",
+      ];
+
+      for (const p of preferred) {
+        if (ids.includes(p)) {
+          cachedModel = p;
+          console.log(`🧠 Выбрана модель Groq: ${cachedModel}`);
+          return cachedModel;
+        }
+      }
+
+      if (ids.length > 0) {
+        cachedModel = ids[0];
+        console.log(`🧠 Выбрана модель Groq: ${cachedModel}`);
+        return cachedModel;
+      }
+    }
+  } catch (e) {
+    console.warn("Не удалось получить список моделей Groq:", e);
+  }
+
+  return "llama-3.1-8b-instant";
+}
+
+export async function parseUserMessage(
+  text: string,
+  todayISO: string,
+  dayOfWeekRu: string
+): Promise<AIParseResult> {
+  const apiKey = (process.env.GROQ_API_KEY || process.env.GEMINI_API_KEY || "").trim();
+  if (!apiKey) {
+    throw new Error("Не задан API ключ в файле .env");
+  }
+
+  const model = await getGroqModel(apiKey);
+
+  const systemPrompt = `Ты — умный помощник-парсер смен бармена.
+Сегодняшняя дата: ${todayISO} (${dayOfWeekRu}).
+
+Определи намерение пользователя (intent):
+1. "ADD_SHIFT" — пользователь записывает отработанную смену (часы, время, выпить, выкуп, номер, чай, штрафы).
+2. "QUERY_STATS" — пользователь спрашивает статистику за день/период ("сколько выпить было в прошлую субботу", "сколько заработал за месяц").
+3. "OTHER" — приветствие или обычный вопрос не по смене.
+
+Правила для ADD_SHIFT:
+- Переводи разговорное время в 24ч формат HH:MM ("7 вечера" = "19:00", "6 утра" = "06:00").
+- Если время окончания <= времени начала (например, 19:00 и 06:00), смена перешла через полночь (+24ч к длительности).
+- Округляй hours до 0.25.
+- Если дата не указана, ставь "${todayISO}". Если "вчера" — вычисли вчерашнюю дату YYYY-MM-DD.
+- Позиции крейзи-меню:
+  * drink_count: "выпить", "дринки", "коктейли"
+  * buyout_count: "выкуп", "выкуп бармена"
+  * phone_count: "номер", "телефон", "номер телефона"
+- Деньги: tips ("чай", "чаевые", "1.5к" = 1500), penalty ("штраф", "минус", "бой", "опоздание").
+- is_complete = true, если hours > 0. Если часов нет, is_complete = false и напиши короткий вопрос в clarifying_question.
+
+Правила для QUERY_STATS:
+- Вычисли точные даты query_date_from и query_date_to в формате YYYY-MM-DD относительно сегодня (${todayISO}, ${dayOfWeekRu}).
+- Выбери query_metric: "all", "drink_count", "buyout_count", "phone_count", "tips", "penalty", "hours", "total_earned".
+
+Верни строго валидный JSON с нужными полями (без лишнего текста).`;
+
+  const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify({
+      model,
+      temperature: 0,
+      response_format: { type: "json_object" },
+      messages: [
+        { role: "system", content: systemPrompt },
+        { role: "user", content: text },
+      ],
+    }),
+  });
+
+  if (!res.ok) {
+    cachedModel = null;
+    const errText = await res.text();
+    throw new Error(`Groq API ${res.status}: ${errText}`);
+  }
+
+  const data: any = await res.json();
+  let raw = (data?.choices?.[0]?.message?.content || "{}").trim();
+  raw = raw.replace(/^```json\s*/i, "").replace(/^```\s*/i, "").replace(/```$/i, "").trim();
+  const parsed = JSON.parse(raw);
+  return ShiftParseSchema.parse(parsed);
+}

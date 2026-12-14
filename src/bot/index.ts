@@ -1,0 +1,203 @@
+import { Bot, InlineKeyboard } from "grammy";
+import { parseUserMessage } from "../ai/parser.js";
+import {
+  calculateShiftMoney,
+  createShift,
+  ensureUser,
+  getStatsByRange,
+  RATES,
+  type ShiftInput,
+} from "../services/shiftService.js";
+
+const token = process.env.BOT_TOKEN;
+if (!token) {
+  throw new Error("Не задан BOT_TOKEN в файле .env");
+}
+
+export const bot = new Bot(token);
+
+// Временное хранилище черновиков смен перед нажатием «Сохранить»
+const pendingShifts = new Map<string, ShiftInput>();
+
+function getTodayInfo() {
+  const now = new Date();
+  const todayISO = now.toISOString().slice(0, 10);
+  const days = [
+    "воскресенье",
+    "понедельник",
+    "вторник",
+    "среда",
+    "четверг",
+    "пятница",
+    "суббота",
+  ];
+  return { todayISO, dayOfWeekRu: days[now.getDay()] };
+}
+
+function fmt(n: number) {
+  return n.toLocaleString("ru-RU") + " ₽";
+}
+
+bot.command("start", async (ctx) => {
+  if (!ctx.from) return;
+  await ensureUser(BigInt(ctx.from.id));
+
+  const webAppUrl = process.env.WEBAPP_URL;
+  const kb = new InlineKeyboard();
+  if (webAppUrl && webAppUrl.startsWith("https://")) {
+    kb.webApp("📊 Открыть статистику", webAppUrl);
+  }
+
+  await ctx.reply(
+    `Привет! Я **БарЧек AI** — твой личный учёт смен.\n\n` +
+      `Просто пиши мне в чат после смены, например:\n` +
+      `• _«с 7 вечера до 6 утра 7 выпить и 1200 чай»_\n` +
+      `• _«8 часов, 1 выкуп, 2 номера, штраф 500 бой»_\n\n` +
+      `Или спрашивай статистику:\n` +
+      `• _«сколько выпить было в прошлую субботу?»_`,
+    { parse_mode: "Markdown", reply_markup: kb }
+  );
+});
+
+bot.on("message:text", async (ctx) => {
+  if (!ctx.from) return;
+  const userId = BigInt(ctx.from.id);
+  const text = ctx.message.text.trim();
+  const { todayISO, dayOfWeekRu } = getTodayInfo();
+
+  try {
+    const result = await parseUserMessage(text, todayISO, dayOfWeekRu);
+
+    if (result.intent === "ADD_SHIFT") {
+      if (!result.is_complete || !result.hours || result.hours <= 0) {
+        await ctx.reply(
+          result.clarifying_question ||
+            "Не понял, сколько часов ты отработал. Напиши время или количество часов."
+        );
+        return;
+      }
+
+      const draft: ShiftInput = {
+        shiftDate: result.shift_date || todayISO,
+        startTime: result.start_time ?? null,
+        endTime: result.end_time ?? null,
+        hours: result.hours,
+        drinkCount: result.drink_count ?? 0,
+        buyoutCount: result.buyout_count ?? 0,
+        phoneCount: result.phone_count ?? 0,
+        tips: result.tips ?? 0,
+        penalty: result.penalty ?? 0,
+        penaltyReason: result.penalty_reason ?? null,
+        rawText: text,
+      };
+
+      const money = calculateShiftMoney(draft);
+      const draftId = `${ctx.from.id}_${Date.now()}`;
+      pendingShifts.set(draftId, draft);
+
+      const lines = [
+        `📋 *Проверь смену за ${draft.shiftDate}:*`,
+        `• Ставка: ${draft.hours} ч × ${RATES.HOURLY} ₽ = *${fmt(money.rateEarned)}*` +
+          (draft.startTime && draft.endTime
+            ? ` (${draft.startTime}–${draft.endTime})`
+            : ""),
+      ];
+
+      if (draft.drinkCount)
+        lines.push(
+          `• Выпить: ${draft.drinkCount} шт. × ${RATES.DRINK} ₽ = *${fmt(draft.drinkCount * RATES.DRINK)}*`
+        );
+      if (draft.phoneCount)
+        lines.push(
+          `• Номер тел.: ${draft.phoneCount} шт. × ${RATES.PHONE} ₽ = *${fmt(draft.phoneCount * RATES.PHONE)}*`
+        );
+      if (draft.buyoutCount)
+        lines.push(
+          `• Выкуп бармена: ${draft.buyoutCount} шт. × ${RATES.BUYOUT} ₽ = *${fmt(draft.buyoutCount * RATES.BUYOUT)}*`
+        );
+      if (draft.tips) lines.push(`• Чаевые: *${fmt(draft.tips)}*`);
+      if (draft.penalty)
+        lines.push(
+          `• Штраф: *-${fmt(draft.penalty)}*` +
+            (draft.penaltyReason ? ` (${draft.penaltyReason})` : "")
+        );
+
+      lines.push(`——————————`);
+      lines.push(`💰 *Итого за смену: ${fmt(money.totalEarned)}*`);
+
+      const kb = new InlineKeyboard()
+        .text("✅ Сохранить", `save:${draftId}`)
+        .text("❌ Отмена", `cancel:${draftId}`);
+
+      await ctx.reply(lines.join("\n"), {
+        parse_mode: "Markdown",
+        reply_markup: kb,
+      });
+      return;
+    }
+
+    if (result.intent === "QUERY_STATS") {
+      const from = result.query_date_from || undefined;
+      const to = result.query_date_to || undefined;
+      const { totals } = await getStatsByRange(userId, from, to);
+
+      if (totals.shiftsCount === 0) {
+        await ctx.reply(
+          `За период ${from || "..."} — ${to || "..."} сохранённых смен не найдено.`
+        );
+        return;
+      }
+
+      const periodLabel =
+        from && to && from === to ? `за ${from}` : `за период ${from || "начало"} — ${to || "сегодня"}`;
+
+      const reply = [
+        `📊 *Статистика ${periodLabel}* (смен: ${totals.shiftsCount}):`,
+        `• Часы: ${totals.hours} ч → *${fmt(totals.rateEarned)}*`,
+        `• Выпить: ${totals.drinkCount} шт. → *${fmt(totals.drinkEarned)}*`,
+        `• Номера: ${totals.phoneCount} шт. → *${fmt(totals.phoneEarned)}*`,
+        `• Выкупы: ${totals.buyoutCount} шт. → *${fmt(totals.buyoutEarned)}*`,
+        `• Чаевые: *${fmt(totals.tips)}*`,
+        `• Штрафы: *-${fmt(totals.penalty)}*`,
+        `——————————`,
+        `💰 *Итого: ${fmt(totals.totalEarned)}* (реальный час: ${fmt(totals.realHourlyRate)}/ч)`,
+      ].join("\n");
+
+      await ctx.reply(reply, { parse_mode: "Markdown" });
+      return;
+    }
+
+    await ctx.reply(
+      result.reply ||
+        "Напиши мне данные о смене (например: «8 часов, 5 выпить, 1000 чай») или спроси статистику."
+    );
+  } catch (err) {
+    console.error("AI/Bot error:", err);
+    await ctx.reply("Произошла ошибка при разборе сообщения. Проверь GEMINI_API_KEY или попробуй ещё раз.");
+  }
+});
+
+bot.callbackQuery(/^save:(.+)$/, async (ctx) => {
+  const draftId = ctx.match[1];
+  const draft = pendingShifts.get(draftId);
+
+  if (!draft || !ctx.from) {
+    await ctx.answerCallbackQuery({ text: "Черновик устарел", show_alert: true });
+    return;
+  }
+
+  await createShift(BigInt(ctx.from.id), draft);
+  pendingShifts.delete(draftId);
+
+  await ctx.editMessageReplyMarkup({ reply_markup: undefined });
+  await ctx.answerCallbackQuery({ text: "Смена сохранена!" });
+  await ctx.reply("✅ Смена успешно записана в статистику.");
+});
+
+bot.callbackQuery(/^cancel:(.+)$/, async (ctx) => {
+  const draftId = ctx.match[1];
+  pendingShifts.delete(draftId);
+  await ctx.editMessageReplyMarkup({ reply_markup: undefined });
+  await ctx.answerCallbackQuery({ text: "Отменено" });
+  await ctx.reply("❌ Запись отменена.");
+});

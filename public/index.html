@@ -1,0 +1,1425 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>БарЧек AI</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    :root {
+      --bg: #09090D;
+      --card: #13131B;
+      --card-2: #1B1B26;
+      --border: rgba(255, 255, 255, 0.08);
+      --text: #F5F5F7;
+      --muted: #8E8E9E;
+      --green: #10B981;
+      --green-soft: rgba(16, 185, 129, 0.16);
+      --gold: #F59E0B;
+      --gold-soft: rgba(245, 158, 11, 0.18);
+      --blue: #3B82F6;
+      --blue-soft: rgba(59, 130, 246, 0.16);
+      --red: #EF4444;
+      --red-soft: rgba(239, 68, 68, 0.16);
+      --radius: 18px;
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    input, textarea {
+      user-select: text;
+    }
+
+    body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
+      font-variant-numeric: tabular-nums;
+      min-height: 100vh;
+      padding-bottom: calc(88px + var(--safe-bottom));
+      overflow-x: hidden;
+    }
+
+    .container {
+      max-width: 480px;
+      margin: 0 auto;
+      padding: 16px 14px 24px;
+    }
+
+    /* Header */
+    .top-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 16px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 19px;
+      font-weight: 700;
+      letter-spacing: -0.3px;
+    }
+    .brand-badge {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--green);
+      background: var(--green-soft);
+      padding: 3px 8px;
+      border-radius: 999px;
+    }
+    .refresh-btn {
+      background: var(--card);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      width: 36px;
+      height: 36px;
+      border-radius: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 16px;
+      cursor: pointer;
+    }
+    .refresh-btn:active {
+      transform: scale(0.94);
+      color: var(--text);
+    }
+
+    /* Views */
+    .view {
+      display: none;
+      animation: fadeIn 0.18s ease;
+    }
+    .view.active {
+      display: block;
+    }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* Segment control */
+    .segment {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 4px;
+      margin-bottom: 14px;
+    }
+    .seg-btn {
+      background: transparent;
+      border: none;
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 600;
+      padding: 9px 6px;
+      border-radius: 10px;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .seg-btn.active {
+      background: var(--card-2);
+      color: var(--text);
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+    }
+
+    /* Cards */
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px;
+      margin-bottom: 12px;
+      overflow: hidden;
+    }
+
+    .hero-card {
+      background: radial-gradient(120% 120% at 100% 0%, rgba(16, 185, 129, 0.16) 0%, rgba(19, 19, 27, 1) 60%);
+      border: 1px solid rgba(16, 185, 129, 0.22);
+    }
+    .hero-label {
+      font-size: 13px;
+      color: var(--muted);
+      margin-bottom: 6px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .hero-amount {
+      font-size: 36px;
+      font-weight: 800;
+      letter-spacing: -1px;
+      line-height: 1.1;
+      margin-bottom: 12px;
+    }
+    .hero-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .pill {
+      font-size: 12px;
+      font-weight: 600;
+      padding: 5px 10px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--text);
+    }
+    .pill.green { background: var(--green-soft); color: var(--green); }
+    .pill.gold { background: var(--gold-soft); color: var(--gold); }
+    .pill.red { background: var(--red-soft); color: var(--red); }
+
+    /* Breakdown bar */
+    .bar-track {
+      height: 10px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.06);
+      overflow: hidden;
+      display: flex;
+      margin: 10px 0 12px;
+    }
+    .bar-seg {
+      height: 100%;
+      transition: width 0.3s ease;
+    }
+    .bar-legend {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      display: inline-block;
+    }
+
+    /* Goal card */
+    .goal-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 13px;
+      margin-bottom: 8px;
+    }
+    .goal-edit {
+      color: var(--green);
+      font-size: 12px;
+      font-weight: 600;
+      background: none;
+      border: none;
+      padding: 4px 0;
+      cursor: pointer;
+    }
+    .goal-bar {
+      height: 8px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.07);
+      overflow: hidden;
+      margin-bottom: 6px;
+    }
+    .goal-fill {
+      height: 100%;
+      background: linear-gradient(90deg, var(--green), #34D399);
+      border-radius: 999px;
+      transition: width 0.35s ease;
+    }
+
+    /* 2x2 Grid */
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .stat-tile {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 14px;
+    }
+    .tile-title { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+    .tile-val { font-size: 19px; font-weight: 700; margin-bottom: 2px; }
+    .tile-sub { font-size: 12px; color: var(--muted); }
+
+    /* Calendar */
+    .cal-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 10px;
+    }
+    .cal-nav {
+      background: var(--card-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      width: 36px;
+      height: 36px;
+      border-radius: 11px;
+      font-size: 18px;
+      cursor: pointer;
+    }
+    .cal-nav:active { transform: scale(0.93); }
+    .cal-month-title {
+      font-size: 16px;
+      font-weight: 700;
+      text-transform: capitalize;
+    }
+    .cal-summary {
+      display: flex;
+      justify-content: space-around;
+      background: var(--card-2);
+      border-radius: 12px;
+      padding: 9px 6px;
+      margin-bottom: 12px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .cal-summary b { color: var(--text); }
+
+    .cal-weekdays {
+      display: grid;
+      grid-template-columns: repeat(7, 1fr);
+      text-align: center;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+    .cal-grid {
+      display: grid;
+      grid-template-columns: repeat(7, 1fr);
+      gap: 5px;
+    }
+    .cal-cell {
+      aspect-ratio: 1 / 1.08;
+      border-radius: 11px;
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid transparent;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      cursor: pointer;
+      transition: transform 0.12s, border-color 0.12s;
+    }
+    .cal-cell.empty { background: transparent; cursor: default; pointer-events: none; }
+    .cal-cell:active:not(.empty) { transform: scale(0.93); }
+    .cal-cell.today { border-color: rgba(255, 255, 255, 0.3); }
+    .cal-cell.selected { border-color: var(--text); box-shadow: 0 0 0 1px var(--text); }
+    .cal-cell.work-normal { background: var(--green-soft); }
+    .cal-cell.work-hot { background: var(--gold-soft); }
+
+    .cal-day-num { font-size: 13px; font-weight: 600; line-height: 1.1; }
+    .cal-day-sum {
+      font-size: 10px;
+      font-weight: 700;
+      margin-top: 2px;
+      color: var(--green);
+    }
+    .cal-cell.work-hot .cal-day-sum { color: var(--gold); }
+    .cal-pen-dot {
+      position: absolute;
+      top: 4px;
+      right: 4px;
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: var(--red);
+    }
+
+    /* Form (+ tab) */
+    .form-label {
+      display: block;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+    .input {
+      width: 100%;
+      max-width: 100%;
+      min-width: 0;
+      background: var(--card-2);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      color: var(--text);
+      font-size: 16px;
+      font-weight: 600;
+      padding: 11px 12px;
+      outline: none;
+      font-family: inherit;
+    }
+    .input:focus {
+      border-color: var(--green);
+    }
+    /* Fix iOS Safari date input overflow */
+    .date-wrap {
+      width: 100%;
+      overflow: hidden;
+      border-radius: 12px;
+      margin-bottom: 14px;
+    }
+    input[type="date"].input {
+      -webkit-appearance: none;
+      appearance: none;
+      display: block;
+      width: 100%;
+      max-width: 100%;
+      min-width: 0;
+      min-height: 44px;
+      text-align: left;
+      color-scheme: dark;
+    }
+    .preset-row {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .preset-btn {
+      background: var(--card-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 11px;
+      padding: 9px 4px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .preset-btn.active {
+      background: var(--green-soft);
+      border-color: var(--green);
+      color: var(--green);
+    }
+
+    .stepper-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 0;
+      border-bottom: 1px solid var(--border);
+    }
+    .stepper-row:last-child {
+      border-bottom: none;
+      padding-bottom: 0;
+    }
+    .stepper-info b { display: block; font-size: 15px; }
+    .stepper-info span { font-size: 12px; color: var(--muted); }
+    .stepper-ctrl {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .step-btn {
+      width: 36px;
+      height: 36px;
+      border-radius: 11px;
+      border: 1px solid var(--border);
+      background: var(--card-2);
+      color: var(--text);
+      font-size: 20px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+    .step-btn:active {
+      transform: scale(0.92);
+      background: rgba(255, 255, 255, 0.12);
+    }
+    .step-val {
+      min-width: 24px;
+      text-align: center;
+      font-size: 17px;
+      font-weight: 700;
+    }
+
+    .primary-btn {
+      width: 100%;
+      background: linear-gradient(135deg, #10B981, #059669);
+      border: none;
+      border-radius: 15px;
+      color: #fff;
+      font-size: 16px;
+      font-weight: 700;
+      padding: 15px;
+      cursor: pointer;
+      box-shadow: 0 6px 20px rgba(16, 185, 129, 0.28);
+      transition: transform 0.12s, opacity 0.15s;
+    }
+    .primary-btn:active { transform: scale(0.98); }
+    .primary-btn:disabled { opacity: 0.5; }
+
+    /* History list */
+    .shift-item {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 14px;
+      margin-bottom: 10px;
+      cursor: pointer;
+    }
+    .shift-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .shift-date { font-size: 15px; font-weight: 700; }
+    .shift-sum { font-size: 17px; font-weight: 800; color: var(--green); }
+    .shift-sum.hot { color: var(--gold); }
+    .shift-meta {
+      margin-top: 6px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .shift-details {
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+      font-size: 13px;
+      display: none;
+    }
+    .shift-item.open .shift-details { display: block; }
+    .detail-line {
+      display: flex;
+      justify-content: space-between;
+      margin-bottom: 5px;
+      color: var(--muted);
+    }
+    .detail-line b { color: var(--text); }
+    .del-row {
+      margin-top: 10px;
+      display: flex;
+      gap: 8px;
+    }
+    .danger-btn {
+      flex: 1;
+      background: var(--red-soft);
+      border: 1px solid rgba(239, 68, 68, 0.3);
+      color: var(--red);
+      border-radius: 11px;
+      padding: 9px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .ghost-btn {
+      flex: 1;
+      background: var(--card-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 11px;
+      padding: 9px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    /* Bottom Navigation (4 tabs) */
+    .bottom-nav {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      background: rgba(15, 15, 22, 0.94);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border-top: 1px solid var(--border);
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      padding: 8px 6px calc(8px + var(--safe-bottom));
+      z-index: 50;
+    }
+    .nav-btn {
+      background: none;
+      border: none;
+      color: var(--muted);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 3px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      padding: 4px 0;
+    }
+    .nav-btn .ico { font-size: 20px; line-height: 1; }
+    .nav-btn.active { color: var(--green); }
+    .nav-btn.add-tab .ico {
+      background: var(--green);
+      color: #09090D;
+      width: 28px;
+      height: 28px;
+      border-radius: 9px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 20px;
+      font-weight: 800;
+    }
+
+    /* Modal for goal editing */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.68);
+      backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      z-index: 90;
+    }
+    .modal-backdrop.open {
+      display: flex;
+    }
+    .modal-box {
+      width: 100%;
+      max-width: 340px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 18px;
+    }
+    .modal-title {
+      font-size: 16px;
+      font-weight: 700;
+      margin-bottom: 12px;
+    }
+    .modal-actions {
+      display: flex;
+      gap: 8px;
+      margin-top: 14px;
+    }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      top: 14px;
+      left: 50%;
+      transform: translateX(-50%) translateY(-80px);
+      background: #1F2937;
+      color: #fff;
+      border: 1px solid var(--border);
+      padding: 10px 16px;
+      border-radius: 12px;
+      font-size: 13px;
+      font-weight: 600;
+      z-index: 100;
+      transition: transform 0.25s ease;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+    }
+    .toast.show { transform: translateX(-50%) translateY(0); }
+
+    .empty-state {
+      text-align: center;
+      color: var(--muted);
+      padding: 32px 16px;
+      font-size: 14px;
+    }
+  </style>
+</head>
+<body>
+  <div id="toast" class="toast">Сохранено</div>
+
+  <!-- Модальное окно цели -->
+  <div id="goalModal" class="modal-backdrop">
+    <div class="modal-box">
+      <div class="modal-title">🎯 Цель дохода на месяц</div>
+      <label class="form-label" for="inpGoalModal">Сумма в рублях</label>
+      <input type="number" id="inpGoalModal" class="input" min="1000" step="5000" placeholder="150000" />
+      <div class="modal-actions">
+        <button type="button" class="ghost-btn" id="btnCancelGoal">Отмена</button>
+        <button type="button" class="primary-btn" id="btnSaveGoal" style="padding:10px; font-size:14px;">Сохранить</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="container">
+    <div class="top-bar">
+      <div class="brand">🍸 БарЧек <span class="brand-badge">AI</span></div>
+      <button class="refresh-btn" id="btnRefresh" title="Обновить">↻</button>
+    </div>
+
+    <!-- 1. ГЛАВНАЯ -->
+    <section id="view-home" class="view active">
+      <div class="segment">
+        <button class="seg-btn" data-period="week">Неделя</button>
+        <button class="seg-btn active" data-period="month">Месяц</button>
+        <button class="seg-btn" data-period="all">Всё время</button>
+      </div>
+
+      <div class="card hero-card">
+        <div class="hero-label">
+          <span id="heroPeriodLabel">Доход за этот месяц</span>
+          <span id="heroShiftsCount">0 смен</span>
+        </div>
+        <div class="hero-amount" id="heroTotal">0 ₽</div>
+        <div class="hero-pills">
+          <span class="pill green" id="heroRealRate">⚡ 0 ₽/ч реально</span>
+          <span class="pill" id="heroHours">⏱ 0 ч</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="hero-label" style="margin-bottom:0;">
+          <span>Структура дохода</span>
+          <span style="font-size:12px;">Ставка / Крейзи / Чай</span>
+        </div>
+        <div class="bar-track">
+          <div class="bar-seg" id="barRate" style="background:var(--blue); width:0%"></div>
+          <div class="bar-seg" id="barCrazy" style="background:var(--gold); width:0%"></div>
+          <div class="bar-seg" id="barTips" style="background:var(--green); width:0%"></div>
+        </div>
+        <div class="bar-legend">
+          <div class="legend-item"><span class="dot" style="background:var(--blue)"></span><span id="legRate">Ставка 0%</span></div>
+          <div class="legend-item"><span class="dot" style="background:var(--gold)"></span><span id="legCrazy">Крейзи 0%</span></div>
+          <div class="legend-item"><span class="dot" style="background:var(--green)"></span><span id="legTips">Чай 0%</span></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="goal-head">
+          <span>🎯 Цель на месяц</span>
+          <button class="goal-edit" id="btnEditGoal">Изменить</button>
+        </div>
+        <div class="goal-bar"><div class="goal-fill" id="goalFill" style="width:0%"></div></div>
+        <div class="hero-label" style="margin:0; font-size:12px;">
+          <span id="goalCurrent">0 ₽</span>
+          <span id="goalTarget">из 150 000 ₽ (0%)</span>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="stat-tile">
+          <div class="tile-title">🕒 Ставка (300 ₽/ч)</div>
+          <div class="tile-val" id="tileRate">0 ₽</div>
+          <div class="tile-sub" id="tileHoursSub">0 часов</div>
+        </div>
+        <div class="stat-tile">
+          <div class="tile-title">🍹 Выпить (450 ₽)</div>
+          <div class="tile-val" style="color:var(--gold)" id="tileDrinks">0 ₽</div>
+          <div class="tile-sub" id="tileDrinksSub">0 шт.</div>
+        </div>
+        <div class="stat-tile">
+          <div class="tile-title">🔥 Номера и выкупы</div>
+          <div class="tile-val" style="color:var(--gold)" id="tileVip">0 ₽</div>
+          <div class="tile-sub" id="tileVipSub">0 ном · 0 вык</div>
+        </div>
+        <div class="stat-tile">
+          <div class="tile-title">💵 Чай / Штрафы</div>
+          <div class="tile-val" style="color:var(--green)" id="tileTips">0 ₽</div>
+          <div class="tile-sub" style="color:var(--red)" id="tilePenaltySub">Штрафы: 0 ₽</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. КАЛЕНДАРЬ -->
+    <section id="view-calendar" class="view">
+      <div class="card">
+        <div class="cal-header">
+          <button class="cal-nav" id="calPrev">‹</button>
+          <div class="cal-month-title" id="calTitle">Декабрь 2026</div>
+          <button class="cal-nav" id="calNext">›</button>
+        </div>
+
+        <div class="cal-summary">
+          <span>Смен: <b id="calShifts">0</b></span>
+          <span>Часов: <b id="calHours">0</b></span>
+          <span>Итого: <b id="calTotal" style="color:var(--green)">0 ₽</b></span>
+        </div>
+
+        <div class="cal-weekdays">
+          <div>Пн</div><div>Вт</div><div>Ср</div><div>Чт</div><div>Пт</div><div>Сб</div><div>Вс</div>
+        </div>
+        <div class="cal-grid" id="calGrid"></div>
+      </div>
+
+      <div id="calDayPanel"></div>
+    </section>
+
+    <!-- 3. ДОБАВИТЬ СМЕНУ -->
+    <section id="view-add" class="view">
+      <div class="card">
+        <label class="form-label" for="inpDate">Дата смены</label>
+        <div class="date-wrap">
+          <input type="date" id="inpDate" class="input" />
+        </div>
+
+        <label class="form-label">Отработано часов (ставка 300 ₽/ч)</label>
+        <div class="preset-row">
+          <button type="button" class="preset-btn" data-h="8">8 ч</button>
+          <button type="button" class="preset-btn" data-h="10">10 ч</button>
+          <button type="button" class="preset-btn active" data-h="11">11 ч</button>
+          <button type="button" class="preset-btn" data-h="12">12 ч</button>
+        </div>
+        <input type="number" id="inpHours" class="input" step="0.25" min="0.25" max="24" value="11" placeholder="Например: 11" />
+      </div>
+
+      <div class="card">
+        <div class="form-label" style="margin-bottom:4px;">Крейзи-меню</div>
+        <div class="stepper-row">
+          <div class="stepper-info">
+            <b>🍹 Выпить</b>
+            <span>450 ₽ / шт.</span>
+          </div>
+          <div class="stepper-ctrl">
+            <button type="button" class="step-btn" data-step="drink" data-dir="-1">−</button>
+            <span class="step-val" id="valDrink">0</span>
+            <button type="button" class="step-btn" data-step="drink" data-dir="1">+</button>
+          </div>
+        </div>
+        <div class="stepper-row">
+          <div class="stepper-info">
+            <b>📱 Номер телефона</b>
+            <span>4 500 ₽ / шт.</span>
+          </div>
+          <div class="stepper-ctrl">
+            <button type="button" class="step-btn" data-step="phone" data-dir="-1">−</button>
+            <span class="step-val" id="valPhone">0</span>
+            <button type="button" class="step-btn" data-step="phone" data-dir="1">+</button>
+          </div>
+        </div>
+        <div class="stepper-row">
+          <div class="stepper-info">
+            <b>👑 Выкуп бармена</b>
+            <span>9 000 ₽ / шт.</span>
+          </div>
+          <div class="stepper-ctrl">
+            <button type="button" class="step-btn" data-step="buyout" data-dir="-1">−</button>
+            <span class="step-val" id="valBuyout">0</span>
+            <button type="button" class="step-btn" data-step="buyout" data-dir="1">+</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="grid-2" style="margin-bottom:10px;">
+          <div>
+            <label class="form-label" for="inpTips">💵 Чаевые (₽)</label>
+            <input type="number" id="inpTips" class="input" min="0" step="50" value="0" />
+          </div>
+          <div>
+            <label class="form-label" for="inpPenalty">⚠️ Штраф (₽)</label>
+            <input type="number" id="inpPenalty" class="input" min="0" step="50" value="0" />
+          </div>
+        </div>
+        <label class="form-label" for="inpReason">Причина штрафа (если был)</label>
+        <input type="text" id="inpReason" class="input" placeholder="Например: бой посуды" />
+      </div>
+
+      <button type="button" class="primary-btn" id="btnSaveShift">
+        Сохранить смену · 3 300 ₽
+      </button>
+    </section>
+
+    <!-- 4. ИСТОРИЯ -->
+    <section id="view-history" class="view">
+      <div id="historyList"></div>
+    </section>
+  </div>
+
+  <!-- Нижнее меню (4 вкладки) -->
+  <nav class="bottom-nav">
+    <button class="nav-btn active" data-tab="home">
+      <span class="ico">📊</span>
+      <span>Главная</span>
+    </button>
+    <button class="nav-btn" data-tab="calendar">
+      <span class="ico">📅</span>
+      <span>Календарь</span>
+    </button>
+    <button class="nav-btn add-tab" data-tab="add">
+      <span class="ico">+</span>
+      <span>Смена</span>
+    </button>
+    <button class="nav-btn" data-tab="history">
+      <span class="ico">🧾</span>
+      <span>История</span>
+    </button>
+  </nav>
+
+  <script>
+    const tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
+    if (tg) {
+      tg.ready();
+      tg.expand();
+      try { tg.setHeaderColor("#09090D"); tg.setBackgroundColor("#09090D"); } catch (e) {}
+    }
+
+    const RATES = { HOURLY: 300, DRINK: 450, PHONE: 4500, BUYOUT: 9000 };
+    const MONTHS_RU = ["Январь","Февраль","Март","Апрель","Май","Июнь","Июль","Август","Сентябрь","Октябрь","Ноябрь","Декабрь"];
+    const MONTHS_GEN = ["янв","фев","мар","апр","мая","июн","июл","авг","сен","окт","ноя","дек"];
+
+    function toISODate(d) {
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, "0");
+      const day = String(d.getDate()).padStart(2, "0");
+      return `${y}-${m}-${day}`;
+    }
+
+    const state = {
+      tab: "home",
+      period: "month",
+      allShifts: [],
+      calYear: new Date().getFullYear(),
+      calMonth: new Date().getMonth(),
+      selectedDate: toISODate(new Date()),
+      goal: Number(localStorage.getItem("barcheck_goal")) || 150000,
+      form: { drink: 0, phone: 0, buyout: 0 },
+      confirmDeleteId: null
+    };
+
+    function haptic(type = "light") {
+      try {
+        if (type === "success" || type === "error") tg?.HapticFeedback?.notificationOccurred(type);
+        else tg?.HapticFeedback?.impactOccurred(type);
+      } catch (e) {}
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.add("show");
+      clearTimeout(showToast._t);
+      showToast._t = setTimeout(() => el.classList.remove("show"), 2200);
+    }
+
+    function fmtMoney(n) {
+      return Math.round(Number(n) || 0).toLocaleString("ru-RU") + " ₽";
+    }
+
+    function fmtShortK(n) {
+      const val = Number(n) || 0;
+      if (val >= 1000) {
+        const k = val / 1000;
+        return (k >= 10 ? Math.round(k) : Math.round(k * 10) / 10) + "к";
+      }
+      return String(Math.round(val));
+    }
+
+    function fmtDateRu(iso) {
+      if (!iso) return "";
+      const [y, m, d] = iso.split("-");
+      return `${Number(d)} ${MONTHS_GEN[Number(m) - 1] || m} ${y}`;
+    }
+
+    function calcShift(s) {
+      const hours = Number(s.hours) || 0;
+      const drinkCount = Number(s.drinkCount) || 0;
+      const phoneCount = Number(s.phoneCount) || 0;
+      const buyoutCount = Number(s.buyoutCount) || 0;
+      const tips = Number(s.tips) || 0;
+      const penalty = Number(s.penalty) || 0;
+
+      const rateEarned = hours * RATES.HOURLY;
+      const drinkEarned = drinkCount * RATES.DRINK;
+      const phoneEarned = phoneCount * RATES.PHONE;
+      const buyoutEarned = buyoutCount * RATES.BUYOUT;
+      const crazyEarned = drinkEarned + phoneEarned + buyoutEarned;
+      const totalEarned = rateEarned + crazyEarned + tips - penalty;
+      const isHot = buyoutCount > 0 || phoneCount > 0 || totalEarned >= 10000;
+
+      return {
+        ...s,
+        hours, drinkCount, phoneCount, buyoutCount, tips, penalty,
+        rateEarned, drinkEarned, phoneEarned, buyoutEarned, crazyEarned, totalEarned, isHot
+      };
+    }
+
+    function apiHeaders() {
+      const h = { "Content-Type": "application/json" };
+      if (tg && tg.initData) h["x-telegram-init-data"] = tg.initData;
+      return h;
+    }
+
+    async function loadAllShifts() {
+      try {
+        const res = await fetch("/api/stats", { headers: apiHeaders() });
+        if (!res.ok) throw new Error("Ошибка загрузки");
+        const data = await res.json();
+        const rawShifts = Array.isArray(data.shifts) ? data.shifts : [];
+        state.allShifts = rawShifts.map(calcShift).sort((a, b) => (b.shiftDate || "").localeCompare(a.shiftDate || ""));
+        renderAll();
+      } catch (e) {
+        showToast("Не удалось загрузить данные");
+      }
+    }
+
+    function filterByPeriod(shifts, period) {
+      if (period === "all") return shifts;
+      const now = new Date();
+      if (period === "week") {
+        const d = new Date(now);
+        d.setDate(d.getDate() - 6);
+        const from = toISODate(d);
+        return shifts.filter(s => (s.shiftDate || "") >= from);
+      }
+      if (period === "month") {
+        const prefix = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+        return shifts.filter(s => (s.shiftDate || "").startsWith(prefix));
+      }
+      return shifts;
+    }
+
+    function renderHome() {
+      const list = filterByPeriod(state.allShifts, state.period);
+      const labels = { week: "Доход за 7 дней", month: "Доход за этот месяц", all: "Доход за всё время" };
+      document.getElementById("heroPeriodLabel").textContent = labels[state.period];
+
+      let hours = 0, rate = 0, drinks = 0, drinkMoney = 0, phones = 0, buyouts = 0, vipMoney = 0, tips = 0, penalty = 0, total = 0;
+      for (const s of list) {
+        hours += s.hours;
+        rate += s.rateEarned;
+        drinks += s.drinkCount;
+        drinkMoney += s.drinkEarned;
+        phones += s.phoneCount;
+        buyouts += s.buyoutCount;
+        vipMoney += s.phoneEarned + s.buyoutEarned;
+        tips += s.tips;
+        penalty += s.penalty;
+        total += s.totalEarned;
+      }
+
+      const realRate = hours > 0 ? total / hours : 0;
+      document.getElementById("heroShiftsCount").textContent = `${list.length} смен`;
+      document.getElementById("heroTotal").textContent = fmtMoney(total);
+      document.getElementById("heroRealRate").textContent = `⚡ ${fmtMoney(realRate)}/ч реально`;
+      document.getElementById("heroHours").textContent = `⏱ ${Math.round(hours * 100) / 100} ч`;
+
+      const crazy = drinkMoney + vipMoney;
+      const gross = Math.max(1, rate + crazy + tips);
+      const pRate = Math.round((rate / gross) * 100);
+      const pCrazy = Math.round((crazy / gross) * 100);
+      const pTips = Math.max(0, 100 - pRate - pCrazy);
+
+      document.getElementById("barRate").style.width = pRate + "%";
+      document.getElementById("barCrazy").style.width = pCrazy + "%";
+      document.getElementById("barTips").style.width = pTips + "%";
+      document.getElementById("legRate").textContent = `Ставка ${pRate}%`;
+      document.getElementById("legCrazy").textContent = `Крейзи ${pCrazy}%`;
+      document.getElementById("legTips").textContent = `Чай ${pTips}%`;
+
+      const monthShifts = filterByPeriod(state.allShifts, "month");
+      const monthTotal = monthShifts.reduce((acc, s) => acc + s.totalEarned, 0);
+      const pct = Math.min(100, Math.round((monthTotal / Math.max(1, state.goal)) * 100));
+      document.getElementById("goalFill").style.width = pct + "%";
+      document.getElementById("goalCurrent").textContent = fmtMoney(monthTotal);
+      document.getElementById("goalTarget").textContent = `из ${fmtMoney(state.goal)} (${pct}%)`;
+
+      document.getElementById("tileRate").textContent = fmtMoney(rate);
+      document.getElementById("tileHoursSub").textContent = `${Math.round(hours * 100) / 100} часов`;
+      document.getElementById("tileDrinks").textContent = fmtMoney(drinkMoney);
+      document.getElementById("tileDrinksSub").textContent = `${drinks} шт.`;
+      document.getElementById("tileVip").textContent = fmtMoney(vipMoney);
+      document.getElementById("tileVipSub").textContent = `${phones} ном · ${buyouts} вык`;
+      document.getElementById("tileTips").textContent = fmtMoney(tips);
+      document.getElementById("tilePenaltySub").textContent = `Штрафы: −${fmtMoney(penalty)}`;
+    }
+
+    function renderCalendar() {
+      const y = state.calYear;
+      const m = state.calMonth;
+      document.getElementById("calTitle").textContent = `${MONTHS_RU[m]} ${y}`;
+
+      const prefix = `${y}-${String(m + 1).padStart(2, "0")}`;
+      const monthShifts = state.allShifts.filter(s => (s.shiftDate || "").startsWith(prefix));
+
+      const byDate = {};
+      let mHours = 0, mTotal = 0;
+      for (const s of monthShifts) {
+        mHours += s.hours;
+        mTotal += s.totalEarned;
+        if (!byDate[s.shiftDate]) byDate[s.shiftDate] = [];
+        byDate[s.shiftDate].push(s);
+      }
+
+      document.getElementById("calShifts").textContent = monthShifts.length;
+      document.getElementById("calHours").textContent = Math.round(mHours * 100) / 100;
+      document.getElementById("calTotal").textContent = fmtMoney(mTotal);
+
+      const firstDay = new Date(y, m, 1);
+      const startOffset = (firstDay.getDay() + 6) % 7;
+      const daysInMonth = new Date(y, m + 1, 0).getDate();
+      const todayISO = toISODate(new Date());
+
+      let html = "";
+      for (let i = 0; i < startOffset; i++) {
+        html += `<div class="cal-cell empty"></div>`;
+      }
+      for (let day = 1; day <= daysInMonth; day++) {
+        const iso = `${y}-${String(m + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+        const dayShifts = byDate[iso] || [];
+        let cls = "cal-cell";
+        if (iso === todayISO) cls += " today";
+        if (iso === state.selectedDate) cls += " selected";
+
+        let sumHtml = "";
+        let penHtml = "";
+        if (dayShifts.length > 0) {
+          const dayTotal = dayShifts.reduce((a, s) => a + s.totalEarned, 0);
+          const hasHot = dayShifts.some(s => s.isHot) || dayTotal >= 10000;
+          const hasPen = dayShifts.some(s => s.penalty > 0);
+          cls += hasHot ? " work-hot" : " work-normal";
+          sumHtml = `<div class="cal-day-sum">${fmtShortK(dayTotal)}</div>`;
+          if (hasPen) penHtml = `<span class="cal-pen-dot"></span>`;
+        }
+
+        html += `<div class="${cls}" data-date="${iso}">
+          ${penHtml}
+          <div class="cal-day-num">${day}</div>
+          ${sumHtml}
+        </div>`;
+      }
+
+      const grid = document.getElementById("calGrid");
+      grid.innerHTML = html;
+      grid.querySelectorAll(".cal-cell[data-date]").forEach(cell => {
+        cell.addEventListener("click", () => {
+          haptic("light");
+          state.selectedDate = cell.dataset.date;
+          renderCalendar();
+        });
+      });
+
+      renderCalendarDayPanel(byDate[state.selectedDate] || []);
+    }
+
+    function renderCalendarDayPanel(dayShifts) {
+      const panel = document.getElementById("calDayPanel");
+      const dateLabel = fmtDateRu(state.selectedDate);
+
+      if (dayShifts.length === 0) {
+        panel.innerHTML = `
+          <div class="card" style="text-align:center;">
+            <div style="color:var(--muted); font-size:14px; margin-bottom:12px;">${dateLabel} — выходной</div>
+            <button type="button" class="primary-btn" id="btnAddForDate" style="padding:12px; font-size:14px;">
+              + Добавить смену за ${dateLabel}
+            </button>
+          </div>`;
+        document.getElementById("btnAddForDate").addEventListener("click", () => {
+          haptic("light");
+          document.getElementById("inpDate").value = state.selectedDate;
+          switchTab("add");
+        });
+        return;
+      }
+
+      panel.innerHTML = dayShifts.map(s => buildShiftCardHTML(s, true)).join("") + `
+        <button type="button" class="ghost-btn" id="btnAddMoreForDate" style="width:100%; margin-top:2px;">
+          + Ещё смена за ${dateLabel}
+        </button>`;
+
+      bindShiftCardEvents(panel);
+      document.getElementById("btnAddMoreForDate").addEventListener("click", () => {
+        haptic("light");
+        document.getElementById("inpDate").value = state.selectedDate;
+        switchTab("add");
+      });
+    }
+
+    function buildShiftCardHTML(s, alwaysOpen = false) {
+      const tags = [`⏱ ${s.hours} ч`];
+      if (s.drinkCount) tags.push(`🍹 ${s.drinkCount}`);
+      if (s.phoneCount) tags.push(`📱 ${s.phoneCount}`);
+      if (s.buyoutCount) tags.push(`👑 ${s.buyoutCount}`);
+      if (s.tips) tags.push(`💵 ${fmtMoney(s.tips)}`);
+      if (s.penalty) tags.push(`⚠️ −${fmtMoney(s.penalty)}`);
+
+      const isConfirm = state.confirmDeleteId === s.id;
+      const delBlock = isConfirm
+        ? `<div class="del-row">
+            <button type="button" class="danger-btn" data-confirm-del="${s.id}">Точно удалить</button>
+            <button type="button" class="ghost-btn" data-cancel-del="${s.id}">Отмена</button>
+           </div>`
+        : `<div class="del-row">
+            <button type="button" class="danger-btn" data-ask-del="${s.id}">🗑 Удалить смену</button>
+           </div>`;
+
+      return `
+        <div class="shift-item ${alwaysOpen ? "open" : ""}" data-shift-id="${s.id}">
+          <div class="shift-top">
+            <div class="shift-date">${s.isHot ? "🔥 " : ""}${fmtDateRu(s.shiftDate)}</div>
+            <div class="shift-sum ${s.isHot ? "hot" : ""}">${fmtMoney(s.totalEarned)}</div>
+          </div>
+          <div class="shift-meta">${tags.map(t => `<span>${t}</span>`).join(" · ")}</div>
+          <div class="shift-details">
+            <div class="detail-line"><span>Ставка (${s.hours} ч × 300 ₽)</span><b>${fmtMoney(s.rateEarned)}</b></div>
+            ${s.drinkCount ? `<div class="detail-line"><span>Выпить (${s.drinkCount} шт.)</span><b>${fmtMoney(s.drinkEarned)}</b></div>` : ""}
+            ${s.phoneCount ? `<div class="detail-line"><span>Номера (${s.phoneCount} шт.)</span><b>${fmtMoney(s.phoneEarned)}</b></div>` : ""}
+            ${s.buyoutCount ? `<div class="detail-line"><span>Выкупы (${s.buyoutCount} шт.)</span><b>${fmtMoney(s.buyoutEarned)}</b></div>` : ""}
+            ${s.tips ? `<div class="detail-line"><span>Чаевые</span><b style="color:var(--green)">+${fmtMoney(s.tips)}</b></div>` : ""}
+            ${s.penalty ? `<div class="detail-line"><span>Штраф${s.penaltyReason ? " (" + s.penaltyReason + ")" : ""}</span><b style="color:var(--red)">−${fmtMoney(s.penalty)}</b></div>` : ""}
+            ${delBlock}
+          </div>
+        </div>`;
+    }
+
+    function bindShiftCardEvents(container) {
+      container.querySelectorAll(".shift-item").forEach(card => {
+        card.addEventListener("click", (e) => {
+          if (e.target.closest("button")) return;
+          haptic("light");
+          card.classList.toggle("open");
+        });
+      });
+
+      container.querySelectorAll("[data-ask-del]").forEach(btn => {
+        btn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          haptic("medium");
+          state.confirmDeleteId = btn.dataset.askDel;
+          renderAll();
+        });
+      });
+
+      container.querySelectorAll("[data-cancel-del]").forEach(btn => {
+        btn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          state.confirmDeleteId = null;
+          renderAll();
+        });
+      });
+
+      container.querySelectorAll("[data-confirm-del]").forEach(btn => {
+        btn.addEventListener("click", async (e) => {
+          e.stopPropagation();
+          const id = btn.dataset.confirmDel;
+          btn.disabled = true;
+          btn.textContent = "Удаляем...";
+          try {
+            const res = await fetch(`/api/shifts/${encodeURIComponent(id)}`, {
+              method: "DELETE",
+              headers: apiHeaders()
+            });
+            if (!res.ok) throw new Error();
+            state.confirmDeleteId = null;
+            haptic("success");
+            showToast("Смена удалена");
+            await loadAllShifts();
+          } catch {
+            haptic("error");
+            showToast("Ошибка удаления");
+          }
+        });
+      });
+    }
+
+    function renderHistory() {
+      const el = document.getElementById("historyList");
+      if (state.allShifts.length === 0) {
+        el.innerHTML = `<div class="empty-state">Пока нет сохранённых смен.<br/>Нажми «+» внизу или напиши боту в чат!</div>`;
+        return;
+      }
+      el.innerHTML = state.allShifts.map(s => buildShiftCardHTML(s, false)).join("");
+      bindShiftCardEvents(el);
+    }
+
+    function updateFormTotal() {
+      const h = Number(document.getElementById("inpHours").value) || 0;
+      const tips = Number(document.getElementById("inpTips").value) || 0;
+      const pen = Number(document.getElementById("inpPenalty").value) || 0;
+      const total = h * RATES.HOURLY + state.form.drink * RATES.DRINK + state.form.phone * RATES.PHONE + state.form.buyout * RATES.BUYOUT + tips - pen;
+      document.getElementById("btnSaveShift").textContent = `Сохранить смену · ${fmtMoney(total)}`;
+    }
+
+    function switchTab(tab) {
+      state.tab = tab;
+      document.querySelectorAll(".view").forEach(v => v.classList.remove("active"));
+      document.getElementById(`view-${tab}`).classList.add("active");
+      document.querySelectorAll(".nav-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === tab));
+      window.scrollTo({ top: 0, behavior: "instant" });
+    }
+
+    function renderAll() {
+      renderHome();
+      renderCalendar();
+      renderHistory();
+    }
+
+    // Navigation
+    document.querySelectorAll(".nav-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        haptic("light");
+        switchTab(btn.dataset.tab);
+      });
+    });
+
+    document.querySelectorAll(".seg-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        haptic("light");
+        state.period = btn.dataset.period;
+        document.querySelectorAll(".seg-btn").forEach(b => b.classList.toggle("active", b === btn));
+        renderHome();
+      });
+    });
+
+    document.getElementById("btnRefresh").addEventListener("click", () => {
+      haptic("light");
+      loadAllShifts();
+      showToast("Обновлено");
+    });
+
+    // Goal Modal
+    const goalModal = document.getElementById("goalModal");
+    const inpGoalModal = document.getElementById("inpGoalModal");
+
+    document.getElementById("btnEditGoal").addEventListener("click", () => {
+      haptic("light");
+      inpGoalModal.value = String(state.goal);
+      goalModal.classList.add("open");
+      setTimeout(() => inpGoalModal.focus(), 50);
+    });
+
+    document.getElementById("btnCancelGoal").addEventListener("click", () => {
+      goalModal.classList.remove("open");
+    });
+
+    goalModal.addEventListener("click", (e) => {
+      if (e.target === goalModal) goalModal.classList.remove("open");
+    });
+
+    document.getElementById("btnSaveGoal").addEventListener("click", () => {
+      const num = Number(String(inpGoalModal.value).replace(/\s+/g, ""));
+      if (num > 0) {
+        state.goal = num;
+        localStorage.setItem("barcheck_goal", String(num));
+        goalModal.classList.remove("open");
+        haptic("success");
+        renderHome();
+        showToast("Цель обновлена");
+      } else {
+        haptic("error");
+        showToast("Введи сумму больше 0");
+      }
+    });
+
+    // Calendar navigation
+    document.getElementById("calPrev").addEventListener("click", () => {
+      haptic("light");
+      state.calMonth--;
+      if (state.calMonth < 0) { state.calMonth = 11; state.calYear--; }
+      renderCalendar();
+    });
+
+    document.getElementById("calNext").addEventListener("click", () => {
+      haptic("light");
+      state.calMonth++;
+      if (state.calMonth > 11) { state.calMonth = 0; state.calYear++; }
+      renderCalendar();
+    });
+
+    // Form presets & steppers
+    document.getElementById("inpDate").value = toISODate(new Date());
+
+    document.querySelectorAll(".preset-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        haptic("light");
+        document.querySelectorAll(".preset-btn").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        document.getElementById("inpHours").value = btn.dataset.h;
+        updateFormTotal();
+      });
+    });
+
+    ["inpHours", "inpTips", "inpPenalty"].forEach(id => {
+      document.getElementById(id).addEventListener("input", updateFormTotal);
+    });
+
+    document.querySelectorAll(".step-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        haptic("light");
+        const key = btn.dataset.step;
+        const dir = Number(btn.dataset.dir);
+        state.form[key] = Math.max(0, state.form[key] + dir);
+        document.getElementById("val" + key.charAt(0).toUpperCase() + key.slice(1)).textContent = state.form[key];
+        updateFormTotal();
+      });
+    });
+
+    document.getElementById("btnSaveShift").addEventListener("click", async () => {
+      const btn = document.getElementById("btnSaveShift");
+      const hours = Number(document.getElementById("inpHours").value);
+      const shiftDate = document.getElementById("inpDate").value || toISODate(new Date());
+      if (!hours || hours <= 0) {
+        haptic("error");
+        showToast("Укажи количество часов");
+        return;
+      }
+
+      btn.disabled = true;
+      btn.textContent = "Сохраняем...";
+
+      try {
+        const body = {
+          shiftDate,
+          hours,
+          drinkCount: state.form.drink,
+          phoneCount: state.form.phone,
+          buyoutCount: state.form.buyout,
+          tips: Number(document.getElementById("inpTips").value) || 0,
+          penalty: Number(document.getElementById("inpPenalty").value) || 0,
+          penaltyReason: document.getElementById("inpReason").value.trim() || null
+        };
+
+        const res = await fetch("/api/shifts", {
+          method: "POST",
+          headers: apiHeaders(),
+          body: JSON.stringify(body)
+        });
+        if (!res.ok) throw new Error();
+
+        state.form = { drink: 0, phone: 0, buyout: 0 };
+        document.getElementById("valDrink").textContent = "0";
+        document.getElementById("valPhone").textContent = "0";
+        document.getElementById("valBuyout").textContent = "0";
+        document.getElementById("inpTips").value = "0";
+        document.getElementById("inpPenalty").value = "0";
+        document.getElementById("inpReason").value = "";
+        updateFormTotal();
+
+        haptic("success");
+        showToast("Смена сохранена!");
+        state.selectedDate = shiftDate;
+        await loadAllShifts();
+        switchTab("home");
+      } catch {
+        haptic("error");
+        showToast("Ошибка при сохранении");
+      } finally {
+        btn.disabled = false;
+        updateFormTotal();
+      }
+    });
+
+    // Init
+    updateFormTotal();
+    loadAllShifts();
+  </script>
+</body>
+</html>
