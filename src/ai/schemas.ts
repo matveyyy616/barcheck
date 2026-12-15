@@ -1,22 +1,40 @@
 import { z } from "zod";
 
+const optNum = z.preprocess(
+  (v) => {
+    if (v === null || v === undefined || v === "") return undefined;
+    const n = Number(v);
+    return Number.isFinite(n) ? n : undefined;
+  },
+  z.number().optional()
+);
+
+const optInt = z.preprocess(
+  (v) => {
+    if (v === null || v === undefined || v === "") return undefined;
+    const n = Number(v);
+    return Number.isFinite(n) ? Math.round(n) : undefined;
+  },
+  z.number().int().optional()
+);
+
 export const ShiftParseSchema = z.object({
   intent: z.enum(["ADD_SHIFT", "ADD_ADVANCE", "QUERY_STATS", "OTHER"]),
   // Поля для ADD_SHIFT
-  is_complete: z.boolean().optional(),
+  is_complete: z.boolean().nullable().optional(),
   clarifying_question: z.string().nullable().optional(),
   shift_date: z.string().nullable().optional(),
   start_time: z.string().nullable().optional(),
   end_time: z.string().nullable().optional(),
-  hours: z.number().optional(),
-  drink_count: z.number().int().optional(),
-  buyout_count: z.number().int().optional(),
-  phone_count: z.number().int().optional(),
-  tips: z.number().optional(),
-  penalty: z.number().optional(),
+  hours: optNum,
+  drink_count: optInt,
+  buyout_count: optInt,
+  phone_count: optInt,
+  tips: optNum,
+  penalty: optNum,
   penalty_reason: z.string().nullable().optional(),
   // Поля для ADD_ADVANCE
-  advance_amount: z.number().optional(),
+  advance_amount: optNum,
   advance_date: z.string().nullable().optional(),
   advance_for_month: z.string().nullable().optional(),
   advance_note: z.string().nullable().optional(),
@@ -34,6 +52,7 @@ export const ShiftParseSchema = z.object({
       "hours",
       "total_earned",
     ])
+    .nullable()
     .optional(),
   // Ответ для OTHER
   reply: z.string().nullable().optional(),
