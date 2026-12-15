@@ -7,7 +7,10 @@ import {
   deleteAdvance,
   deleteShift,
   ensureUser,
+  getPendingFridayCrazyReminders,
   getStatsByRange,
+  markCrazyWeekNotified,
+  setCrazyWeekPaid,
   RATES,
   type AdvanceInput,
   type ShiftInput,
@@ -136,11 +139,18 @@ bot.on("message:text", async (ctx) => {
         return;
       }
 
+      const user = await ensureUser(userId);
+      const hourlyRate =
+        result.hourly_rate === 350 || result.hourly_rate === 300
+          ? result.hourly_rate
+          : user.hourlyRate || RATES.HOURLY;
+
       const draft: ShiftInput = {
         shiftDate: result.shift_date || todayISO,
         startTime: result.start_time ?? null,
         endTime: result.end_time ?? null,
         hours: result.hours,
+        hourlyRate,
         drinkCount: result.drink_count ?? 0,
         buyoutCount: result.buyout_count ?? 0,
         phoneCount: result.phone_count ?? 0,
@@ -150,13 +160,14 @@ bot.on("message:text", async (ctx) => {
         rawText: text,
       };
 
-      const money = calculateShiftMoney(draft);
+      const money = calculateShiftMoney(draft, hourlyRate);
       const draftId = `${ctx.from.id}_${Date.now()}`;
       pendingShifts.set(draftId, draft);
 
+      const rateLabel = hourlyRate === 350 ? `${hourlyRate} ₽ (ст. бармен)` : `${hourlyRate} ₽`;
       const lines = [
         `📋 *Проверь смену за ${draft.shiftDate}:*`,
-        `• Ставка: ${draft.hours} ч × ${RATES.HOURLY} ₽ = *${fmt(money.rateEarned)}*` +
+        `• Ставка: ${draft.hours} ч × ${rateLabel} = *${fmt(money.rateEarned)}*` +
           (draft.startTime && draft.endTime
             ? ` (${draft.startTime}–${draft.endTime})`
             : ""),
@@ -318,3 +329,71 @@ bot.callbackQuery(/^del_adv:(.+)$/, async (ctx) => {
   await ctx.editMessageText("🗑 Аванс удалён.");
   await ctx.answerCallbackQuery({ text: "Удалено" });
 });
+
+bot.callbackQuery(/^crazy_paid:(\d{4}-\d{2}-\d{2})$/, async (ctx) => {
+  if (!ctx.from) return;
+  const weekStart = ctx.match[1];
+  await setCrazyWeekPaid(BigInt(ctx.from.id), weekStart, true);
+  await ctx.editMessageText(
+    `✅ Выплата Крейзи за неделю с ${weekStart} отмечена как полученная!`
+  );
+  await ctx.answerCallbackQuery({ text: "Отмечено как получено ✓" });
+});
+
+function formatShortRuDate(iso: string): string {
+  const months = ["янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"];
+  const [, m, d] = iso.split("-");
+  return `${Number(d)} ${months[Number(m) - 1] || m}`;
+}
+
+async function checkFridayCrazyReminders() {
+  try {
+    // GMT+10 (Владивосток / Хабаровск)
+    const nowLocal = new Date(Date.now() + 10 * 3600 * 1000);
+    const dayOfWeek = nowLocal.getUTCDay(); // 5 = пятница
+    const hourLocal = nowLocal.getUTCHours();
+    if (dayOfWeek !== 5 || hourLocal < 14) return;
+
+    const friDate = new Date(
+      Date.UTC(
+        nowLocal.getUTCFullYear(),
+        nowLocal.getUTCMonth(),
+        nowLocal.getUTCDate()
+      )
+    );
+    const mon = new Date(friDate.getTime() - 18 * 86400000);
+    const sun = new Date(friDate.getTime() - 12 * 86400000);
+    const weekStart = mon.toISOString().slice(0, 10);
+    const weekEnd = sun.toISOString().slice(0, 10);
+
+    const pending = await getPendingFridayCrazyReminders(weekStart, weekEnd);
+    for (const item of pending) {
+      const kb = new InlineKeyboard().text(
+        "✅ Получил",
+        `crazy_paid:${weekStart}`
+      );
+      const text = [
+        `🔥 *Сегодня пятница — выплата Крейзи!*`,
+        `За неделю *${formatShortRuDate(weekStart)} – ${formatShortRuDate(weekEnd)}*: *${fmt(item.crazySum)}*`,
+      ].join("\n");
+      try {
+        await bot.api.sendMessage(item.userId.toString(), text, {
+          parse_mode: "Markdown",
+          reply_markup: kb,
+        });
+        await markCrazyWeekNotified(item.userId, weekStart);
+      } catch (err) {
+        console.error("Failed to send Friday crazy reminder:", err);
+      }
+    }
+  } catch (err) {
+    console.error("Friday crazy reminder check error:", err);
+  }
+}
+
+setTimeout(() => {
+  checkFridayCrazyReminders();
+}, 15_000);
+setInterval(() => {
+  checkFridayCrazyReminders();
+}, 15 * 60 * 1000);

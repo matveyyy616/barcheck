@@ -27,6 +27,7 @@ export const ShiftParseSchema = z.object({
   start_time: z.string().nullable().optional(),
   end_time: z.string().nullable().optional(),
   hours: optNum,
+  hourly_rate: optInt,
   drink_count: optInt,
   buyout_count: optInt,
   phone_count: optInt,

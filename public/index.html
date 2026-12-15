@@ -540,7 +540,7 @@
       cursor: pointer;
     }
 
-    /* Bottom Navigation (4 tabs) */
+    /* Bottom Navigation (3 tabs) */
     .bottom-nav {
       position: fixed;
       left: 0;
@@ -551,7 +551,7 @@
       -webkit-backdrop-filter: blur(18px);
       border-top: 1px solid var(--border);
       display: grid;
-      grid-template-columns: repeat(4, 1fr);
+      grid-template-columns: repeat(3, 1fr);
       padding: 8px 6px calc(8px + var(--safe-bottom));
       z-index: 50;
     }
@@ -728,6 +728,122 @@
       cursor: pointer;
     }
 
+    /* Top-bar rate toggle & Shift rate selector */
+    .top-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .rate-pill-btn {
+      background: var(--card);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 12px;
+      padding: 6px 10px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .rate-pill-btn.senior {
+      background: rgba(245, 158, 11, 0.16);
+      border-color: rgba(245, 158, 11, 0.45);
+      color: var(--gold);
+    }
+    .rate-toggle-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+    .rate-opt-btn {
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      border-radius: 12px;
+      padding: 10px 8px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      text-align: center;
+    }
+    .rate-opt-btn.active {
+      background: rgba(59, 130, 246, 0.16);
+      border-color: rgba(59, 130, 246, 0.5);
+      color: var(--text);
+    }
+    .rate-opt-btn.active.senior {
+      background: rgba(245, 158, 11, 0.16);
+      border-color: rgba(245, 158, 11, 0.5);
+      color: var(--gold);
+    }
+    .adv-mini-list {
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px dashed var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .adv-mini-list.hidden { display: none; }
+    .adv-mini-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .adv-mini-info {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .adv-mini-info b {
+      color: var(--gold);
+      font-size: 13px;
+    }
+    .adv-mini-del {
+      background: rgba(239, 68, 68, 0.14);
+      border: 1px solid rgba(239, 68, 68, 0.35);
+      color: var(--red);
+      border-radius: 8px;
+      padding: 4px 8px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    /* Smart Rate Modal */
+    .scope-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin-top: 8px;
+    }
+    .scope-opt {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      padding: 10px 12px;
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid var(--border);
+      cursor: pointer;
+      text-align: left;
+      color: var(--text);
+    }
+    .scope-opt.active {
+      background: rgba(16, 185, 129, 0.14);
+      border-color: rgba(16, 185, 129, 0.45);
+    }
+    .scope-opt b { font-size: 13px; font-weight: 700; }
+    .scope-opt span { font-size: 12px; color: var(--muted); }
+    .scope-opt.active span { color: var(--green); }
+    .cal-month-title { cursor: pointer; user-select: none; }
+
     .empty-state {
       text-align: center;
       color: var(--muted);
@@ -771,10 +887,43 @@
     </div>
   </div>
 
+  <!-- Модальное окно смены ставки -->
+  <div id="rateModal" class="modal-backdrop">
+    <div class="modal-box">
+      <div class="modal-title">⚡ Ставка по умолчанию</div>
+      <div class="rate-toggle-row" style="margin-bottom:10px;">
+        <button type="button" class="rate-opt-btn" data-modal-rate="300">Бармен · 300 ₽/ч</button>
+        <button type="button" class="rate-opt-btn" data-modal-rate="350">⭐ Ст. бармен · 350 ₽/ч</button>
+      </div>
+      <div class="form-label" style="margin-top:4px;">Что пересчитать?</div>
+      <div class="scope-list">
+        <button type="button" class="scope-opt active" data-rate-scope="new">
+          <b>Только новые смены</b>
+          <span id="scopeNewSub">Старые смены не меняются</span>
+        </button>
+        <button type="button" class="scope-opt" data-rate-scope="month">
+          <b id="scopeMonthTitle">За выбранный месяц</b>
+          <span id="scopeMonthSub">0 смен · 0 ₽</span>
+        </button>
+        <button type="button" class="scope-opt" data-rate-scope="all">
+          <b>Вообще все смены</b>
+          <span id="scopeAllSub">0 смен · 0 ₽</span>
+        </button>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="ghost-btn" id="btnCancelRate">Отмена</button>
+        <button type="button" class="primary-btn" id="btnApplyRate" style="padding:10px; font-size:14px;">Применить</button>
+      </div>
+    </div>
+  </div>
+
   <div class="container">
     <div class="top-bar">
       <div class="brand">🍸 БарЧек <span class="brand-badge">AI</span></div>
-      <button class="refresh-btn" id="btnRefresh" title="Обновить">↻</button>
+      <div class="top-actions">
+        <button type="button" class="rate-pill-btn" id="btnDefaultRate" title="Сменить ставку по умолчанию">300 ₽/ч</button>
+        <button class="refresh-btn" id="btnRefresh" title="Обновить">↻</button>
+      </div>
     </div>
 
     <!-- 1. ГЛАВНАЯ -->
@@ -810,10 +959,11 @@
         </div>
         <div class="payout-main" id="payoutRemaining">0 ₽</div>
         <div class="payout-rows">
-          <div class="payout-row"><span>Начислено (ставка − штрафы)</span><b id="payoutAccrued">0 ₽</b></div>
+          <div class="payout-row"><span id="payoutAccruedLabel">Начислено (ставка − штрафы)</span><b id="payoutAccrued">0 ₽</b></div>
           <div class="payout-row"><span>Взято авансом</span><b id="payoutAdvances" style="color:var(--gold)">0 ₽</b></div>
           <div class="payout-row"><span>Чай на руках (отдельно)</span><b id="payoutTips" style="color:var(--green)">0 ₽</b></div>
         </div>
+        <div class="adv-mini-list hidden" id="homeAdvancesList"></div>
       </div>
 
       <div class="card">
@@ -858,19 +1008,9 @@
 
       <div class="grid-2">
         <div class="stat-tile">
-          <div class="tile-title">🕒 Ставка (300 ₽/ч)</div>
-          <div class="tile-val" id="tileRate">0 ₽</div>
-          <div class="tile-sub" id="tileHoursSub">0 часов</div>
-        </div>
-        <div class="stat-tile">
-          <div class="tile-title">🍹 Выпить (450 ₽)</div>
-          <div class="tile-val" style="color:var(--gold)" id="tileDrinks">0 ₽</div>
-          <div class="tile-sub" id="tileDrinksSub">0 шт.</div>
-        </div>
-        <div class="stat-tile">
-          <div class="tile-title">🔥 Номера и выкупы</div>
-          <div class="tile-val" style="color:var(--gold)" id="tileVip">0 ₽</div>
-          <div class="tile-sub" id="tileVipSub">0 ном · 0 вык</div>
+          <div class="tile-title">🔥 Крейзи-меню</div>
+          <div class="tile-val" style="color:var(--gold)" id="tileCrazy">0 ₽</div>
+          <div class="tile-sub" id="tileCrazySub">0 вып · 0 ном · 0 вык</div>
         </div>
         <div class="stat-tile">
           <div class="tile-title">💵 Чай / Штрафы</div>
@@ -912,7 +1052,13 @@
           <input type="date" id="inpDate" class="input" />
         </div>
 
-        <label class="form-label">Отработано часов (ставка 300 ₽/ч)</label>
+        <label class="form-label" style="margin-top:12px;">Ставка за смену</label>
+        <div class="rate-toggle-row">
+          <button type="button" class="rate-opt-btn active" data-rate="300">Бармен · 300 ₽/ч</button>
+          <button type="button" class="rate-opt-btn" data-rate="350">⭐ Ст. бармен · 350 ₽/ч</button>
+        </div>
+
+        <label class="form-label">Отработано часов</label>
         <div class="preset-row">
           <button type="button" class="preset-btn" data-h="8">8 ч</button>
           <button type="button" class="preset-btn" data-h="10">10 ч</button>
@@ -982,13 +1128,9 @@
       </button>
     </section>
 
-    <!-- 4. ИСТОРИЯ -->
-    <section id="view-history" class="view">
-      <div id="historyList"></div>
-    </section>
   </div>
 
-  <!-- Нижнее меню (4 вкладки) -->
+  <!-- Нижнее меню (3 вкладки) -->
   <nav class="bottom-nav">
     <button class="nav-btn active" data-tab="home">
       <span class="ico">📊</span>
@@ -1001,10 +1143,6 @@
     <button class="nav-btn add-tab" data-tab="add">
       <span class="ico">+</span>
       <span>Смена</span>
-    </button>
-    <button class="nav-btn" data-tab="history">
-      <span class="ico">🧾</span>
-      <span>История</span>
     </button>
   </nav>
 
@@ -1044,6 +1182,8 @@
       homeYear: new Date().getFullYear(),
       homeMonth: new Date().getMonth(),
       editingShiftId: null,
+      defaultHourlyRate: Number(localStorage.getItem("barcheck_hourly_rate")) === 350 ? 350 : 300,
+      formRate: Number(localStorage.getItem("barcheck_hourly_rate")) === 350 ? 350 : 300,
       crazyPaid: JSON.parse(localStorage.getItem("barcheck_crazy_paid") || "{}"),
       form: { drink: 0, phone: 0, buyout: 0 },
       confirmDeleteId: null,
@@ -1092,7 +1232,9 @@
       const tips = Number(s.tips) || 0;
       const penalty = Number(s.penalty) || 0;
 
-      const rateEarned = hours * RATES.HOURLY;
+      const hasServerRate = s.rateEarned !== undefined && s.rateEarned !== null;
+      const rateEarned = hasServerRate ? Number(s.rateEarned) : Math.round(hours * RATES.HOURLY);
+      const hourlyRate = hours > 0 ? Math.round(rateEarned / hours) : RATES.HOURLY;
       const drinkEarned = drinkCount * RATES.DRINK;
       const phoneEarned = phoneCount * RATES.PHONE;
       const buyoutEarned = buyoutCount * RATES.BUYOUT;
@@ -1102,7 +1244,7 @@
 
       return {
         ...s,
-        hours, drinkCount, phoneCount, buyoutCount, tips, penalty,
+        hours, hourlyRate, drinkCount, phoneCount, buyoutCount, tips, penalty,
         rateEarned, drinkEarned, phoneEarned, buyoutEarned, crazyEarned, totalEarned, isHot
       };
     }
@@ -1113,18 +1255,57 @@
       return h;
     }
 
+    function applyStatsData(data) {
+      const rawShifts = Array.isArray(data.shifts) ? data.shifts : [];
+      state.allShifts = rawShifts.map(calcShift).sort((a, b) => (b.shiftDate || "").localeCompare(a.shiftDate || ""));
+      const rawAdv = Array.isArray(data.advances) ? data.advances : [];
+      state.allAdvances = rawAdv.map(a => ({ ...a, amount: Number(a.amount) || 0 })).sort((a, b) => (b.advanceDate || "").localeCompare(a.advanceDate || ""));
+      if (Array.isArray(data.crazyPaidWeeks)) {
+        const paidMap = {};
+        for (const wk of data.crazyPaidWeeks) paidMap[wk] = true;
+        state.crazyPaid = paidMap;
+        localStorage.setItem("barcheck_crazy_paid", JSON.stringify(paidMap));
+      }
+      if (data.user && (data.user.hourlyRate === 300 || data.user.hourlyRate === 350)) {
+        state.defaultHourlyRate = data.user.hourlyRate;
+        localStorage.setItem("barcheck_hourly_rate", String(state.defaultHourlyRate));
+        if (!state.editingShiftId) {
+          state.formRate = state.defaultHourlyRate;
+        }
+        renderRateUI();
+      }
+      renderAll();
+    }
+
+    function hydrateFromCache() {
+      try {
+        const raw = localStorage.getItem("barcheck_cache_v1");
+        if (!raw) return;
+        const cached = JSON.parse(raw);
+        if (cached && Array.isArray(cached.shifts)) {
+          applyStatsData(cached);
+        }
+      } catch (e) {}
+    }
+
     async function loadAllShifts() {
       try {
         const res = await fetch("/api/stats", { headers: apiHeaders() });
         if (!res.ok) throw new Error("Ошибка загрузки");
         const data = await res.json();
-        const rawShifts = Array.isArray(data.shifts) ? data.shifts : [];
-        state.allShifts = rawShifts.map(calcShift).sort((a, b) => (b.shiftDate || "").localeCompare(a.shiftDate || ""));
-        const rawAdv = Array.isArray(data.advances) ? data.advances : [];
-        state.allAdvances = rawAdv.map(a => ({ ...a, amount: Number(a.amount) || 0 })).sort((a, b) => (b.advanceDate || "").localeCompare(a.advanceDate || ""));
-        renderAll();
+        try {
+          localStorage.setItem("barcheck_cache_v1", JSON.stringify({
+            shifts: data.shifts || [],
+            advances: data.advances || [],
+            crazyPaidWeeks: data.crazyPaidWeeks || [],
+            user: data.user || null
+          }));
+        } catch (e) {}
+        applyStatsData(data);
       } catch (e) {
-        showToast("Не удалось загрузить данные");
+        if (state.allShifts.length === 0) {
+          showToast("Не удалось загрузить данные");
+        }
       }
     }
 
@@ -1221,14 +1402,12 @@
       document.getElementById("goalCurrent").textContent = fmtMoney(monthTotal);
       document.getElementById("goalTarget").textContent = `из ${fmtMoney(state.goal)} (${pct}%)`;
 
-      document.getElementById("tileRate").textContent = fmtMoney(rate);
-      document.getElementById("tileHoursSub").textContent = `${Math.round(hours * 100) / 100} часов`;
-      document.getElementById("tileDrinks").textContent = fmtMoney(drinkMoney);
-      document.getElementById("tileDrinksSub").textContent = `${drinks} шт.`;
-      document.getElementById("tileVip").textContent = fmtMoney(vipMoney);
-      document.getElementById("tileVipSub").textContent = `${phones} ном · ${buyouts} вык`;
+      document.getElementById("tileCrazy").textContent = fmtMoney(crazy);
+      document.getElementById("tileCrazySub").textContent = `${drinks} вып · ${phones} ном · ${buyouts} вык`;
       document.getElementById("tileTips").textContent = fmtMoney(tips);
       document.getElementById("tilePenaltySub").textContent = `Штрафы: −${fmtMoney(penalty)}`;
+      const hClean = Math.round(hours * 100) / 100;
+      document.getElementById("payoutAccruedLabel").textContent = `Ставка (${hClean} ч) − штрафы`;
 
       const advList = filterByPeriod(state.allAdvances, state.period, "advanceDate");
       const advTotal = advList.reduce((acc, a) => acc + a.amount, 0);
@@ -1240,6 +1419,32 @@
       document.getElementById("payoutAccrued").textContent = fmtMoney(salaryAccrued);
       document.getElementById("payoutAdvances").textContent = advTotal > 0 ? `−${fmtMoney(advTotal)}` : "0 ₽";
       document.getElementById("payoutTips").textContent = fmtMoney(tips);
+
+      const advBox = document.getElementById("homeAdvancesList");
+      if (advList.length === 0) {
+        advBox.classList.add("hidden");
+        advBox.innerHTML = "";
+      } else {
+        advBox.classList.remove("hidden");
+        advBox.innerHTML = advList.map(a => {
+          const isConf = state.confirmDeleteAdvId === a.id;
+          const actHtml = isConf
+            ? `<span style="display:flex; gap:6px;">
+                 <button type="button" class="adv-mini-del" data-confirm-del-adv="${a.id}">Да</button>
+                 <button type="button" class="crazy-check-btn" data-cancel-del-adv="${a.id}">Нет</button>
+               </span>`
+            : `<button type="button" class="adv-mini-del" data-ask-del-adv="${a.id}">🗑</button>`;
+          return `
+            <div class="adv-mini-row">
+              <div class="adv-mini-info">
+                <b>💸 −${fmtMoney(a.amount)}</b>
+                <span>${fmtDateRu(a.advanceDate)}${a.note ? " · " + a.note : ""}</span>
+              </div>
+              ${actHtml}
+            </div>`;
+        }).join("");
+        bindAdvanceCardEvents(advBox);
+      }
 
       renderCrazyPayouts();
     }
@@ -1265,18 +1470,26 @@
       return sum;
     }
 
-    function toggleCrazyPaid(weekKey) {
+    async function toggleCrazyPaid(weekKey) {
       if (!weekKey) return;
       haptic("light");
-      if (state.crazyPaid[weekKey]) {
-        delete state.crazyPaid[weekKey];
-        showToast("Отметка снята");
-      } else {
+      const nextPaid = !state.crazyPaid[weekKey];
+      if (nextPaid) {
         state.crazyPaid[weekKey] = true;
         showToast("Крейзи отмечено как полученное ✓");
+      } else {
+        delete state.crazyPaid[weekKey];
+        showToast("Отметка снята");
       }
       localStorage.setItem("barcheck_crazy_paid", JSON.stringify(state.crazyPaid));
       renderCrazyPayouts();
+      try {
+        await fetch("/api/crazy-paid", {
+          method: "POST",
+          headers: apiHeaders(),
+          body: JSON.stringify({ weekStart: weekKey, paid: nextPaid })
+        });
+      } catch (e) {}
     }
 
     function renderCrazyPayouts() {
@@ -1455,6 +1668,7 @@
 
     function buildShiftCardHTML(s, alwaysOpen = false) {
       const tags = [`⏱ ${s.hours} ч`];
+      if (s.hourlyRate === 350) tags.push(`⭐ 350 ₽/ч`);
       if (s.drinkCount) tags.push(`🍹 ${s.drinkCount}`);
       if (s.phoneCount) tags.push(`📱 ${s.phoneCount}`);
       if (s.buyoutCount) tags.push(`👑 ${s.buyoutCount}`);
@@ -1480,7 +1694,7 @@
           </div>
           <div class="shift-meta">${tags.map(t => `<span>${t}</span>`).join(" · ")}</div>
           <div class="shift-details">
-            <div class="detail-line"><span>Ставка (${s.hours} ч × 300 ₽)</span><b>${fmtMoney(s.rateEarned)}</b></div>
+            <div class="detail-line"><span>Ставка (${s.hours} ч × ${s.hourlyRate} ₽${s.hourlyRate === 350 ? " · ст. бармен" : ""})</span><b>${fmtMoney(s.rateEarned)}</b></div>
             ${s.drinkCount ? `<div class="detail-line"><span>Выпить (${s.drinkCount} шт.)</span><b>${fmtMoney(s.drinkEarned)}</b></div>` : ""}
             ${s.phoneCount ? `<div class="detail-line"><span>Номера (${s.phoneCount} шт.)</span><b>${fmtMoney(s.phoneEarned)}</b></div>` : ""}
             ${s.buyoutCount ? `<div class="detail-line"><span>Выкупы (${s.buyoutCount} шт.)</span><b>${fmtMoney(s.buyoutEarned)}</b></div>` : ""}
@@ -1655,6 +1869,7 @@
 
     function startEditShift(s) {
       state.editingShiftId = s.id;
+      state.formRate = s.hourlyRate === 350 ? 350 : 300;
       document.getElementById("inpDate").value = s.shiftDate || toISODate(getBarNow());
       document.getElementById("inpHours").value = String(s.hours);
       document.querySelectorAll(".preset-btn").forEach(b => b.classList.toggle("active", Number(b.dataset.h) === Number(s.hours)));
@@ -1670,12 +1885,13 @@
       document.getElementById("inpPenalty").value = String(s.penalty || 0);
       document.getElementById("inpReason").value = s.penaltyReason || "";
       document.getElementById("btnCancelEdit").style.display = "block";
-      updateFormTotal();
+      renderRateUI();
       switchTab("add");
     }
 
     function resetShiftForm() {
       state.editingShiftId = null;
+      state.formRate = state.defaultHourlyRate;
       state.form = { drink: 0, phone: 0, buyout: 0 };
       document.getElementById("valDrink").textContent = "0";
       document.getElementById("valPhone").textContent = "0";
@@ -1684,14 +1900,14 @@
       document.getElementById("inpPenalty").value = "0";
       document.getElementById("inpReason").value = "";
       document.getElementById("btnCancelEdit").style.display = "none";
-      updateFormTotal();
+      renderRateUI();
     }
 
     function updateFormTotal() {
       const h = Number(document.getElementById("inpHours").value) || 0;
       const tips = Number(document.getElementById("inpTips").value) || 0;
       const pen = Number(document.getElementById("inpPenalty").value) || 0;
-      const total = h * RATES.HOURLY + state.form.drink * RATES.DRINK + state.form.phone * RATES.PHONE + state.form.buyout * RATES.BUYOUT + tips - pen;
+      const total = h * state.formRate + state.form.drink * RATES.DRINK + state.form.phone * RATES.PHONE + state.form.buyout * RATES.BUYOUT + tips - pen;
       const label = state.editingShiftId ? "Сохранить изменения" : "Сохранить смену";
       document.getElementById("btnSaveShift").textContent = `${label} · ${fmtMoney(total)}`;
     }
@@ -1704,10 +1920,24 @@
       window.scrollTo({ top: 0, behavior: "instant" });
     }
 
+    function renderRateUI() {
+      const topBtn = document.getElementById("btnDefaultRate");
+      const isSenior = state.defaultHourlyRate === 350;
+      topBtn.textContent = isSenior ? "⭐ 350 ₽/ч" : "300 ₽/ч";
+      topBtn.classList.toggle("senior", isSenior);
+
+      document.querySelectorAll(".rate-opt-btn").forEach(btn => {
+        const r = Number(btn.dataset.rate);
+        const active = r === state.formRate;
+        btn.classList.toggle("active", active);
+        btn.classList.toggle("senior", active && r === 350);
+      });
+      updateFormTotal();
+    }
+
     function renderAll() {
       renderHome();
       renderCalendar();
-      renderHistory();
     }
 
     // Navigation
@@ -1847,10 +2077,143 @@
     document.getElementById("btnCancelEdit").addEventListener("click", () => {
       haptic("light");
       resetShiftForm();
-      switchTab("history");
+      switchTab("calendar");
     });
 
-    // Calendar navigation
+    // Smart Rate Modal with live preview & transactional recalculation
+    const rateModal = document.getElementById("rateModal");
+    let modalSelectedRate = 300;
+    let modalSelectedScope = "new";
+
+    function fmtDeltaMoney(delta) {
+      if (delta === 0) return "без изменений";
+      const sign = delta > 0 ? "+" : "−";
+      return `${sign}${fmtMoney(Math.abs(delta))}`;
+    }
+
+    function updateRateModalPreview() {
+      const ym = `${state.homeYear}-${String(state.homeMonth + 1).padStart(2, "0")}`;
+      const monthName = `${MONTHS_RU[state.homeMonth]} ${state.homeYear}`;
+      document.getElementById("scopeMonthTitle").textContent = `За ${monthName}`;
+
+      let monthCount = 0, monthDelta = 0;
+      let allCount = 0, allDelta = 0;
+      for (const s of state.allShifts) {
+        const diff = Math.round(s.hours * modalSelectedRate) - s.rateEarned;
+        allCount++;
+        allDelta += diff;
+        if ((s.shiftDate || "").startsWith(ym)) {
+          monthCount++;
+          monthDelta += diff;
+        }
+      }
+
+      document.getElementById("scopeMonthSub").textContent = `${monthCount} смен · ${fmtDeltaMoney(monthDelta)}`;
+      document.getElementById("scopeAllSub").textContent = `${allCount} смен · ${fmtDeltaMoney(allDelta)}`;
+
+      document.querySelectorAll("[data-modal-rate]").forEach(btn => {
+        const r = Number(btn.dataset.modalRate);
+        const active = r === modalSelectedRate;
+        btn.classList.toggle("active", active);
+        btn.classList.toggle("senior", active && r === 350);
+      });
+
+      document.querySelectorAll("[data-rate-scope]").forEach(btn => {
+        btn.classList.toggle("active", btn.dataset.rateScope === modalSelectedScope);
+      });
+    }
+
+    document.getElementById("btnDefaultRate").addEventListener("click", () => {
+      haptic("light");
+      modalSelectedRate = state.defaultHourlyRate === 350 ? 300 : 350;
+      modalSelectedScope = "new";
+      updateRateModalPreview();
+      rateModal.classList.add("open");
+    });
+
+    document.querySelectorAll("[data-modal-rate]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        haptic("light");
+        modalSelectedRate = Number(btn.dataset.modalRate) === 350 ? 350 : 300;
+        updateRateModalPreview();
+      });
+    });
+
+    document.querySelectorAll("[data-rate-scope]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        haptic("light");
+        modalSelectedScope = btn.dataset.rateScope;
+        updateRateModalPreview();
+      });
+    });
+
+    document.getElementById("btnCancelRate").addEventListener("click", () => {
+      rateModal.classList.remove("open");
+    });
+
+    rateModal.addEventListener("click", (e) => {
+      if (e.target === rateModal) rateModal.classList.remove("open");
+    });
+
+    document.getElementById("btnApplyRate").addEventListener("click", async () => {
+      const btn = document.getElementById("btnApplyRate");
+      btn.disabled = true;
+      btn.textContent = "Применяем...";
+      try {
+        const ym = `${state.homeYear}-${String(state.homeMonth + 1).padStart(2, "0")}`;
+        const res = await fetch("/api/settings", {
+          method: "PUT",
+          headers: apiHeaders(),
+          body: JSON.stringify({
+            hourlyRate: modalSelectedRate,
+            scope: modalSelectedScope,
+            month: ym
+          })
+        });
+        if (!res.ok) throw new Error();
+        const data = await res.json();
+        state.defaultHourlyRate = data.hourlyRate;
+        if (!state.editingShiftId) state.formRate = data.hourlyRate;
+        localStorage.setItem("barcheck_hourly_rate", String(data.hourlyRate));
+        renderRateUI();
+        rateModal.classList.remove("open");
+        haptic("success");
+        const upd = Number(data.updatedCount) || 0;
+        showToast(
+          upd > 0
+            ? `Ставка ${data.hourlyRate} ₽/ч · пересчитано смен: ${upd}`
+            : `Ставка по умолчанию: ${data.hourlyRate} ₽/ч`
+        );
+        await loadAllShifts();
+      } catch (e) {
+        haptic("error");
+        showToast("Не удалось обновить ставку");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Применить";
+      }
+    });
+
+    // Per-shift rate toggle in Add/Edit form
+    document.querySelectorAll(".rate-opt-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        haptic("light");
+        state.formRate = Number(btn.dataset.rate) === 350 ? 350 : 300;
+        renderRateUI();
+      });
+    });
+
+    // Calendar navigation (tap title to jump to Today)
+    document.getElementById("calTitle").addEventListener("click", () => {
+      haptic("light");
+      const now = getBarNow();
+      state.calYear = now.getFullYear();
+      state.calMonth = now.getMonth();
+      state.selectedDate = toISODate(now);
+      renderCalendar();
+      showToast("Сегодня");
+    });
+
     document.getElementById("calPrev").addEventListener("click", () => {
       haptic("light");
       state.calMonth--;
@@ -1910,6 +2273,7 @@
         const body = {
           shiftDate,
           hours,
+          hourlyRate: state.formRate,
           drinkCount: state.form.drink,
           phoneCount: state.form.phone,
           buyoutCount: state.form.buyout,
@@ -1944,7 +2308,8 @@
     });
 
     // Init
-    updateFormTotal();
+    renderRateUI();
+    hydrateFromCache();
     loadAllShifts();
   </script>
 </body>

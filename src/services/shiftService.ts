@@ -15,6 +15,7 @@ export interface ShiftInput {
   startTime?: string | null;
   endTime?: string | null;
   hours: number;
+  hourlyRate?: number;
   drinkCount?: number;
   buyoutCount?: number;
   phoneCount?: number;
@@ -66,15 +67,94 @@ export async function ensureAdvancesTable() {
   advanceTableReady = true;
 }
 
-export function calculateShiftMoney(input: ShiftInput) {
+let crazyTableReady = false;
+
+export async function ensureCrazyPayoutsTable() {
+  if (crazyTableReady) return;
+  await prisma.$executeRawUnsafe(`
+    CREATE TABLE IF NOT EXISTS "CrazyPayout" (
+      "userId" BIGINT NOT NULL,
+      "weekStart" TEXT NOT NULL,
+      "paid" BOOLEAN NOT NULL DEFAULT FALSE,
+      "notified" BOOLEAN NOT NULL DEFAULT FALSE,
+      "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY ("userId", "weekStart")
+    )
+  `);
+  crazyTableReady = true;
+}
+
+export async function getCrazyPaidWeeks(userId: bigint): Promise<string[]> {
+  await ensureCrazyPayoutsTable();
+  const rows: any[] = await prisma.$queryRaw`
+    SELECT "weekStart"
+    FROM "CrazyPayout"
+    WHERE "userId" = ${userId} AND "paid" = TRUE
+  `;
+  return rows.map((r) => String(r.weekStart));
+}
+
+export async function setCrazyWeekPaid(
+  userId: bigint,
+  weekStart: string,
+  paid: boolean
+) {
+  await ensureUser(userId);
+  await ensureCrazyPayoutsTable();
+  await prisma.$executeRaw`
+    INSERT INTO "CrazyPayout" ("userId", "weekStart", "paid", "updatedAt")
+    VALUES (${userId}, ${weekStart}, ${paid}, CURRENT_TIMESTAMP)
+    ON CONFLICT ("userId", "weekStart")
+    DO UPDATE SET "paid" = ${paid}, "updatedAt" = CURRENT_TIMESTAMP
+  `;
+}
+
+export async function markCrazyWeekNotified(userId: bigint, weekStart: string) {
+  await ensureCrazyPayoutsTable();
+  await prisma.$executeRaw`
+    INSERT INTO "CrazyPayout" ("userId", "weekStart", "paid", "notified", "updatedAt")
+    VALUES (${userId}, ${weekStart}, FALSE, TRUE, CURRENT_TIMESTAMP)
+    ON CONFLICT ("userId", "weekStart")
+    DO UPDATE SET "notified" = TRUE, "updatedAt" = CURRENT_TIMESTAMP
+  `;
+}
+
+export async function getPendingFridayCrazyReminders(
+  weekStart: string,
+  weekEnd: string
+): Promise<Array<{ userId: bigint; crazySum: number }>> {
+  await ensureCrazyPayoutsTable();
+  const rows: any[] = await prisma.$queryRaw`
+    SELECT s."userId", SUM(s."crazyEarned")::int AS "crazySum"
+    FROM "Shift" s
+    LEFT JOIN "CrazyPayout" cp
+      ON cp."userId" = s."userId" AND cp."weekStart" = ${weekStart}
+    WHERE s."shiftDate" >= ${weekStart}
+      AND s."shiftDate" <= ${weekEnd}
+      AND COALESCE(cp."paid", FALSE) = FALSE
+      AND COALESCE(cp."notified", FALSE) = FALSE
+    GROUP BY s."userId"
+    HAVING SUM(s."crazyEarned") > 0
+  `;
+  return rows.map((r) => ({
+    userId: BigInt(r.userId),
+    crazySum: Number(r.crazySum) || 0,
+  }));
+}
+
+export function calculateShiftMoney(
+  input: ShiftInput,
+  defaultHourlyRate: number = RATES.HOURLY
+) {
   const hours = Number(input.hours) || 0;
+  const hourlyRate = Number(input.hourlyRate) || defaultHourlyRate;
   const drinkCount = Number(input.drinkCount) || 0;
   const buyoutCount = Number(input.buyoutCount) || 0;
   const phoneCount = Number(input.phoneCount) || 0;
   const tips = Number(input.tips) || 0;
   const penalty = Number(input.penalty) || 0;
 
-  const rateEarned = Math.round(hours * RATES.HOURLY);
+  const rateEarned = Math.round(hours * hourlyRate);
   const crazyEarned =
     drinkCount * RATES.DRINK +
     buyoutCount * RATES.BUYOUT +
@@ -98,9 +178,51 @@ export async function ensureUser(telegramId: bigint) {
   });
 }
 
+export async function updateUserHourlyRate(
+  telegramId: bigint,
+  hourlyRate: number,
+  scope: "new" | "month" | "all" = "new",
+  month?: string | null
+): Promise<{ hourlyRate: number; updatedCount: number }> {
+  const rate = hourlyRate === 350 ? 350 : 300;
+  return prisma.$transaction(async (tx) => {
+    await tx.user.upsert({
+      where: { id: telegramId },
+      update: { hourlyRate: rate },
+      create: {
+        id: telegramId,
+        hourlyRate: rate,
+        drinkPrice: RATES.DRINK,
+        buyoutPrice: RATES.BUYOUT,
+        phonePrice: RATES.PHONE,
+      },
+    });
+
+    let updatedCount = 0;
+    if (scope === "month" && month && /^\d{4}-\d{2}$/.test(month)) {
+      const prefix = `${month}%`;
+      updatedCount = await tx.$executeRaw`
+        UPDATE "Shift"
+        SET "rateEarned" = ROUND("hours" * ${rate})::int,
+            "totalEarned" = ROUND("hours" * ${rate})::int + "crazyEarned" + "tips" - "penalty"
+        WHERE "userId" = ${telegramId} AND "shiftDate" LIKE ${prefix}
+      `;
+    } else if (scope === "all") {
+      updatedCount = await tx.$executeRaw`
+        UPDATE "Shift"
+        SET "rateEarned" = ROUND("hours" * ${rate})::int,
+            "totalEarned" = ROUND("hours" * ${rate})::int + "crazyEarned" + "tips" - "penalty"
+        WHERE "userId" = ${telegramId}
+      `;
+    }
+
+    return { hourlyRate: rate, updatedCount: Number(updatedCount) || 0 };
+  });
+}
+
 export async function createShift(userId: bigint, input: ShiftInput) {
-  await ensureUser(userId);
-  const money = calculateShiftMoney(input);
+  const user = await ensureUser(userId);
+  const money = calculateShiftMoney(input, user.hourlyRate || RATES.HOURLY);
 
   return prisma.shift.create({
     data: {
@@ -224,12 +346,14 @@ export async function getStatsByRange(
     if (dateTo) where.shiftDate.lte = dateTo;
   }
 
-  const [shifts, advances] = await Promise.all([
+  const [user, shifts, advances, crazyPaidWeeks] = await Promise.all([
+    ensureUser(userId),
     prisma.shift.findMany({
       where,
       orderBy: [{ shiftDate: "desc" }, { createdAt: "desc" }],
     }),
     getAdvancesByRange(userId, dateFrom, dateTo),
+    getCrazyPaidWeeks(userId),
   ]);
 
   const totals = shifts.reduce(
@@ -283,6 +407,10 @@ export async function getStatsByRange(
       userId: s.userId.toString(),
     })),
     advances,
+    crazyPaidWeeks,
+    user: {
+      hourlyRate: user.hourlyRate || RATES.HOURLY,
+    },
   };
 }
 
@@ -291,7 +419,8 @@ export async function updateShift(
   shiftId: string,
   input: ShiftInput
 ) {
-  const money = calculateShiftMoney(input);
+  const user = await ensureUser(userId);
+  const money = calculateShiftMoney(input, user.hourlyRate || RATES.HOURLY);
   await prisma.shift.updateMany({
     where: { id: shiftId, userId },
     data: {

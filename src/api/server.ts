@@ -8,7 +8,9 @@ import {
   deleteAdvance,
   deleteShift,
   getStatsByRange,
+  setCrazyWeekPaid,
   updateShift,
+  updateUserHourlyRate,
 } from "../services/shiftService.js";
 
 export const app = new Hono();
@@ -113,4 +115,27 @@ app.delete("/api/advances/:id", async (c) => {
   const id = c.req.param("id");
   await deleteAdvance(userId, id);
   return c.json({ ok: true });
+});
+
+app.put("/api/settings", async (c) => {
+  const userId = getUserIdFromRequest(c);
+  const body = await c.req.json();
+  const rate = Number(body.hourlyRate) === 350 ? 350 : 300;
+  const scope =
+    body.scope === "month" || body.scope === "all" ? body.scope : "new";
+  const month = typeof body.month === "string" ? body.month : null;
+  const result = await updateUserHourlyRate(userId, rate, scope, month);
+  return c.json(result);
+});
+
+app.post("/api/crazy-paid", async (c) => {
+  const userId = getUserIdFromRequest(c);
+  const body = await c.req.json();
+  const weekStart = String(body.weekStart || "");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(weekStart)) {
+    return c.json({ error: "Неверная дата недели" }, 400);
+  }
+  const paid = Boolean(body.paid);
+  await setCrazyWeekPaid(userId, weekStart, paid);
+  return c.json({ ok: true, weekStart, paid });
 });
