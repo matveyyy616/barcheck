@@ -283,12 +283,31 @@ export async function getAdvancesByRange(
   await ensureAdvancesTable();
   let rows: any[];
   if (dateFrom && dateTo) {
-    rows = await prisma.$queryRaw`
-      SELECT "id", "userId", "advanceDate", "forMonth", "amount", "note", "createdAt"
-      FROM "Advance"
-      WHERE "userId" = ${userId} AND "advanceDate" >= ${dateFrom} AND "advanceDate" <= ${dateTo}
-      ORDER BY "advanceDate" DESC, "createdAt" DESC
-    `;
+    const isMonthRange =
+      dateFrom.endsWith("-01") &&
+      (dateTo.endsWith("-28") ||
+        dateTo.endsWith("-29") ||
+        dateTo.endsWith("-30") ||
+        dateTo.endsWith("-31"));
+    if (isMonthRange) {
+      const mFrom = dateFrom.slice(0, 7);
+      const mTo = dateTo.slice(0, 7);
+      rows = await prisma.$queryRaw`
+        SELECT "id", "userId", "advanceDate", "forMonth", "amount", "note", "createdAt"
+        FROM "Advance"
+        WHERE "userId" = ${userId}
+          AND COALESCE("forMonth", LEFT("advanceDate", 7)) >= ${mFrom}
+          AND COALESCE("forMonth", LEFT("advanceDate", 7)) <= ${mTo}
+        ORDER BY "advanceDate" DESC, "createdAt" DESC
+      `;
+    } else {
+      rows = await prisma.$queryRaw`
+        SELECT "id", "userId", "advanceDate", "forMonth", "amount", "note", "createdAt"
+        FROM "Advance"
+        WHERE "userId" = ${userId} AND "advanceDate" >= ${dateFrom} AND "advanceDate" <= ${dateTo}
+        ORDER BY "advanceDate" DESC, "createdAt" DESC
+      `;
+    }
   } else if (dateFrom) {
     rows = await prisma.$queryRaw`
       SELECT "id", "userId", "advanceDate", "forMonth", "amount", "note", "createdAt"

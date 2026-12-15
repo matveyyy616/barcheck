@@ -570,6 +570,12 @@
     }
     .nav-btn .ico { font-size: 20px; line-height: 1; }
     .nav-btn.active { color: var(--green); }
+    body.keyboard-open .bottom-nav {
+      display: none !important;
+    }
+    body.keyboard-open .container {
+      padding-bottom: 240px;
+    }
     .nav-btn.add-tab .ico {
       background: var(--green);
       color: #09090D;
@@ -621,9 +627,11 @@
     /* Toast */
     .toast {
       position: fixed;
-      top: 14px;
+      top: calc(var(--tg-safe-area-inset-top, 0px) + var(--tg-content-safe-area-inset-top, 0px) + 12px);
       left: 50%;
-      transform: translateX(-50%) translateY(-80px);
+      transform: translateX(-50%) translateY(-16px);
+      opacity: 0;
+      pointer-events: none;
       background: #1F2937;
       color: #fff;
       border: 1px solid var(--border);
@@ -631,11 +639,14 @@
       border-radius: 12px;
       font-size: 13px;
       font-weight: 600;
-      z-index: 100;
-      transition: transform 0.25s ease;
+      z-index: 120;
+      transition: transform 0.22s ease, opacity 0.22s ease;
       box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
     }
-    .toast.show { transform: translateX(-50%) translateY(0); }
+    .toast.show {
+      transform: translateX(-50%) translateY(0);
+      opacity: 1;
+    }
 
     /* Payout / Advance Card */
     .payout-main {
@@ -860,7 +871,7 @@
     <div class="modal-box">
       <div class="modal-title">💸 Записать аванс</div>
       <label class="form-label" for="inpAdvAmount">Сумма (₽)</label>
-      <input type="number" id="inpAdvAmount" class="input" min="100" step="500" placeholder="10000" />
+      <input type="text" inputmode="numeric" pattern="[0-9]*" id="inpAdvAmount" class="input" data-int-only placeholder="10000" />
       <label class="form-label" for="inpAdvForMonth" style="margin-top:10px;">В счёт какого месяца</label>
       <select id="inpAdvForMonth" class="input"></select>
       <label class="form-label" for="inpAdvDate" style="margin-top:10px;">Дата получения</label>
@@ -879,7 +890,7 @@
     <div class="modal-box">
       <div class="modal-title">🎯 Цель дохода на месяц</div>
       <label class="form-label" for="inpGoalModal">Сумма в рублях</label>
-      <input type="number" id="inpGoalModal" class="input" min="1000" step="5000" placeholder="150000" />
+      <input type="text" inputmode="numeric" pattern="[0-9]*" id="inpGoalModal" class="input" data-int-only placeholder="150000" />
       <div class="modal-actions">
         <button type="button" class="ghost-btn" id="btnCancelGoal">Отмена</button>
         <button type="button" class="primary-btn" id="btnSaveGoal" style="padding:10px; font-size:14px;">Сохранить</button>
@@ -1065,7 +1076,7 @@
           <button type="button" class="preset-btn active" data-h="11">11 ч</button>
           <button type="button" class="preset-btn" data-h="12">12 ч</button>
         </div>
-        <input type="number" id="inpHours" class="input" step="0.25" min="0.25" max="24" value="11" placeholder="Например: 11" />
+        <input type="text" inputmode="decimal" id="inpHours" class="input" data-dec-only value="11" placeholder="Например: 11" />
       </div>
 
       <div class="card">
@@ -1109,11 +1120,11 @@
         <div class="grid-2" style="margin-bottom:10px;">
           <div>
             <label class="form-label" for="inpTips">💵 Чаевые (₽)</label>
-            <input type="number" id="inpTips" class="input" min="0" step="50" value="0" />
+            <input type="text" inputmode="numeric" pattern="[0-9]*" id="inpTips" class="input" data-int-only value="0" />
           </div>
           <div>
             <label class="form-label" for="inpPenalty">⚠️ Штраф (₽)</label>
-            <input type="number" id="inpPenalty" class="input" min="0" step="50" value="0" />
+            <input type="text" inputmode="numeric" pattern="[0-9]*" id="inpPenalty" class="input" data-int-only value="0" />
           </div>
         </div>
         <label class="form-label" for="inpReason">Причина штрафа (если был)</label>
@@ -1170,17 +1181,27 @@
       return `${y}-${m}-${day}`;
     }
 
+    function escapeHtml(str) {
+      return String(str || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    const _initNow = getBarNow();
     const state = {
       tab: "home",
       period: "month",
       allShifts: [],
-      calYear: new Date().getFullYear(),
-      calMonth: new Date().getMonth(),
-      selectedDate: toISODate(new Date()),
+      calYear: _initNow.getFullYear(),
+      calMonth: _initNow.getMonth(),
+      selectedDate: toISODate(_initNow),
       goal: Number(localStorage.getItem("barcheck_goal")) || 150000,
       allAdvances: [],
-      homeYear: new Date().getFullYear(),
-      homeMonth: new Date().getMonth(),
+      homeYear: _initNow.getFullYear(),
+      homeMonth: _initNow.getMonth(),
       editingShiftId: null,
       defaultHourlyRate: Number(localStorage.getItem("barcheck_hourly_rate")) === 350 ? 350 : 300,
       formRate: Number(localStorage.getItem("barcheck_hourly_rate")) === 350 ? 350 : 300,
@@ -1438,7 +1459,7 @@
             <div class="adv-mini-row">
               <div class="adv-mini-info">
                 <b>💸 −${fmtMoney(a.amount)}</b>
-                <span>${fmtDateRu(a.advanceDate)}${a.note ? " · " + a.note : ""}</span>
+                <span>${fmtDateRu(a.advanceDate)}${a.note ? " · " + escapeHtml(a.note) : ""}</span>
               </div>
               ${actHtml}
             </div>`;
@@ -1589,7 +1610,7 @@
       const firstDay = new Date(y, m, 1);
       const startOffset = (firstDay.getDay() + 6) % 7;
       const daysInMonth = new Date(y, m + 1, 0).getDate();
-      const todayISO = toISODate(new Date());
+      const todayISO = toISODate(getBarNow());
 
       let html = "";
       for (let i = 0; i < startOffset; i++) {
@@ -1699,7 +1720,7 @@
             ${s.phoneCount ? `<div class="detail-line"><span>Номера (${s.phoneCount} шт.)</span><b>${fmtMoney(s.phoneEarned)}</b></div>` : ""}
             ${s.buyoutCount ? `<div class="detail-line"><span>Выкупы (${s.buyoutCount} шт.)</span><b>${fmtMoney(s.buyoutEarned)}</b></div>` : ""}
             ${s.tips ? `<div class="detail-line"><span>Чаевые</span><b style="color:var(--green)">+${fmtMoney(s.tips)}</b></div>` : ""}
-            ${s.penalty ? `<div class="detail-line"><span>Штраф${s.penaltyReason ? " (" + s.penaltyReason + ")" : ""}</span><b style="color:var(--red)">−${fmtMoney(s.penalty)}</b></div>` : ""}
+            ${s.penalty ? `<div class="detail-line"><span>Штраф${s.penaltyReason ? " (" + escapeHtml(s.penaltyReason) + ")" : ""}</span><b style="color:var(--red)">−${fmtMoney(s.penalty)}</b></div>` : ""}
             ${delBlock}
           </div>
         </div>`;
@@ -1765,30 +1786,6 @@
       });
     }
 
-    function buildAdvanceCardHTML(a) {
-      const isConfirm = state.confirmDeleteAdvId === a.id;
-      const delBlock = isConfirm
-        ? `<div class="confirm-row">
-            <button type="button" class="ghost-btn" data-cancel-del-adv="${a.id}">Отмена</button>
-            <button type="button" class="danger-btn" data-confirm-del-adv="${a.id}">Точно удалить</button>
-          </div>`
-        : `<button type="button" class="danger-btn" style="margin-top:10px;" data-ask-del-adv="${a.id}">Удалить аванс</button>`;
-
-      return `
-        <div class="shift-item adv-item ${isConfirm ? "open" : ""}" data-adv-id="${a.id}">
-          <div class="shift-top">
-            <div class="shift-date">💸 Аванс · ${fmtDateRu(a.advanceDate)}</div>
-            <div class="adv-sum">−${fmtMoney(a.amount)}</div>
-          </div>
-          <div class="shift-meta"><span>В счёт ${fmtMonthRu(a.forMonth || (a.advanceDate || "").slice(0, 7))}</span>${a.note ? ` · <span>${a.note}</span>` : ""}</div>
-          <div class="shift-details">
-            <div class="detail-line"><span>Сумма аванса</span><b style="color:var(--gold)">−${fmtMoney(a.amount)}</b></div>
-            ${a.note ? `<div class="detail-line"><span>Комментарий</span><b>${a.note}</b></div>` : ""}
-            ${delBlock}
-          </div>
-        </div>`;
-    }
-
     function bindAdvanceCardEvents(container) {
       container.querySelectorAll("[data-ask-del-adv]").forEach(btn => {
         btn.addEventListener("click", (e) => {
@@ -1829,24 +1826,6 @@
           }
         });
       });
-    }
-
-    function renderHistory() {
-      const el = document.getElementById("historyList");
-      const combined = [
-        ...state.allShifts.map(s => ({ type: "shift", date: s.shiftDate || "", item: s })),
-        ...state.allAdvances.map(a => ({ type: "advance", date: a.advanceDate || "", item: a }))
-      ].sort((a, b) => b.date.localeCompare(a.date));
-
-      if (combined.length === 0) {
-        el.innerHTML = `<div class="empty-state">Пока нет сохранённых смен.<br/>Нажми «+» внизу или напиши боту в чат!</div>`;
-        return;
-      }
-      el.innerHTML = combined
-        .map(entry => entry.type === "shift" ? buildShiftCardHTML(entry.item, false) : buildAdvanceCardHTML(entry.item))
-        .join("");
-      bindShiftCardEvents(el);
-      bindAdvanceCardEvents(el);
     }
 
     function fmtMonthRu(ym) {
@@ -1913,6 +1892,9 @@
     }
 
     function switchTab(tab) {
+      if (state.tab === "add" && tab !== "add" && state.editingShiftId) {
+        resetShiftForm();
+      }
       state.tab = tab;
       document.querySelectorAll(".view").forEach(v => v.classList.remove("active"));
       document.getElementById(`view-${tab}`).classList.add("active");
@@ -1926,7 +1908,7 @@
       topBtn.textContent = isSenior ? "⭐ 350 ₽/ч" : "300 ₽/ч";
       topBtn.classList.toggle("senior", isSenior);
 
-      document.querySelectorAll(".rate-opt-btn").forEach(btn => {
+      document.querySelectorAll(".rate-opt-btn[data-rate]").forEach(btn => {
         const r = Number(btn.dataset.rate);
         const active = r === state.formRate;
         btn.classList.toggle("active", active);
@@ -2195,7 +2177,7 @@
     });
 
     // Per-shift rate toggle in Add/Edit form
-    document.querySelectorAll(".rate-opt-btn").forEach(btn => {
+    document.querySelectorAll(".rate-opt-btn[data-rate]").forEach(btn => {
       btn.addEventListener("click", () => {
         haptic("light");
         state.formRate = Number(btn.dataset.rate) === 350 ? 350 : 300;
@@ -2259,7 +2241,7 @@
     document.getElementById("btnSaveShift").addEventListener("click", async () => {
       const btn = document.getElementById("btnSaveShift");
       const hours = Number(document.getElementById("inpHours").value);
-      const shiftDate = document.getElementById("inpDate").value || toISODate(new Date());
+      const shiftDate = document.getElementById("inpDate").value || toISODate(getBarNow());
       if (!hours || hours <= 0) {
         haptic("error");
         showToast("Укажи количество часов");
@@ -2305,6 +2287,48 @@
         btn.disabled = false;
         updateFormTotal();
       }
+    });
+
+    // Strict numeric / decimal input filtering
+    document.querySelectorAll("[data-int-only]").forEach(inp => {
+      inp.addEventListener("input", () => {
+        const cleaned = inp.value.replace(/[^\d]/g, "");
+        if (inp.value !== cleaned) inp.value = cleaned;
+      });
+    });
+
+    document.querySelectorAll("[data-dec-only]").forEach(inp => {
+      inp.addEventListener("input", () => {
+        let v = inp.value.replace(/,/g, ".").replace(/[^\d.]/g, "");
+        const parts = v.split(".");
+        if (parts.length > 2) v = parts[0] + "." + parts.slice(1).join("");
+        if (inp.value !== v) inp.value = v;
+      });
+    });
+
+    // iOS keyboard: hide bottom nav & smoothly scroll focused input into view
+    let _kbTimer = null;
+    document.addEventListener("focusin", (e) => {
+      const el = e.target;
+      if (!el || (el.tagName !== "INPUT" && el.tagName !== "TEXTAREA")) return;
+      if (el.type === "date") return;
+      clearTimeout(_kbTimer);
+      document.body.classList.add("keyboard-open");
+      setTimeout(() => {
+        try {
+          el.scrollIntoView({ behavior: "smooth", block: "center" });
+        } catch (err) {}
+      }, 260);
+    });
+
+    document.addEventListener("focusout", () => {
+      clearTimeout(_kbTimer);
+      _kbTimer = setTimeout(() => {
+        const active = document.activeElement;
+        if (!active || (active.tagName !== "INPUT" && active.tagName !== "TEXTAREA")) {
+          document.body.classList.remove("keyboard-open");
+        }
+      }, 150);
     });
 
     // Init
