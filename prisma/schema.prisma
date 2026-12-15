@@ -45,3 +45,25 @@ model Shift {
 
   @@index([userId, shiftDate])
 }
+
+model Advance {
+  id          String   @id
+  userId      BigInt
+  advanceDate String
+  forMonth    String?
+  amount      Int
+  note        String?
+  createdAt   DateTime @default(now())
+
+  @@index([userId, advanceDate])
+}
+
+model CrazyPayout {
+  userId    BigInt
+  weekStart String
+  paid      Boolean  @default(false)
+  notified  Boolean  @default(false)
+  updatedAt DateTime @default(now())
+
+  @@id([userId, weekStart])
+}
