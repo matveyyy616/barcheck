@@ -466,3 +466,26 @@ export async function deleteShift(userId: bigint, shiftId: string) {
     where: { id: shiftId, userId },
   });
 }
+
+export async function addTipsToShiftByDate(
+  userId: bigint,
+  shiftDate: string,
+  addedTips: number
+) {
+  const existing = await prisma.shift.findFirst({
+    where: { userId, shiftDate },
+    orderBy: { createdAt: "desc" },
+  });
+  if (!existing) return null;
+
+  const delta = Math.round(Number(addedTips) || 0);
+  if (delta <= 0) return existing;
+
+  return prisma.shift.update({
+    where: { id: existing.id },
+    data: {
+      tips: existing.tips + delta,
+      totalEarned: existing.totalEarned + delta,
+    },
+  });
+}

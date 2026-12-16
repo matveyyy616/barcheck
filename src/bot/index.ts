@@ -1,6 +1,7 @@
 import { Bot, InlineKeyboard } from "grammy";
 import { parseUserMessage } from "../ai/parser.js";
 import {
+  addTipsToShiftByDate,
   calculateShiftMoney,
   createAdvance,
   createShift,
@@ -131,6 +132,26 @@ bot.on("message:text", async (ctx) => {
     }
 
     if (result.intent === "ADD_SHIFT") {
+      if ((!result.hours || result.hours <= 0) && result.tips && result.tips > 0) {
+        const targetDate = result.shift_date || todayISO;
+        const added = Math.round(result.tips);
+        const updated = await addTipsToShiftByDate(userId, targetDate, added);
+        if (updated) {
+          const msg = [
+            `✅ Добавил *+${fmt(added)}* к чаевым за *${targetDate}*`,
+            `• Всего чаевых за смену: *${fmt(updated.tips)}*`,
+            `• Итого за смену: *${fmt(updated.totalEarned)}*`,
+          ].join("\n");
+          await ctx.reply(msg, { parse_mode: "Markdown" });
+        } else {
+          await ctx.reply(
+            `За *${targetDate}* ещё нет записанной смены, поэтому некуда прибавить чай *${fmt(added)}*.\nНапиши часы вместе с чаем, например: \`11ч ${added} чай\``,
+            { parse_mode: "Markdown" }
+          );
+        }
+        return;
+      }
+
       if (!result.is_complete || !result.hours || result.hours <= 0) {
         await ctx.reply(
           result.clarifying_question ||
