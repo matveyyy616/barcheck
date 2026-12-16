@@ -1069,14 +1069,8 @@
           <button type="button" class="rate-opt-btn" data-rate="350">⭐ Ст. бармен · 350 ₽/ч</button>
         </div>
 
-        <label class="form-label">Отработано часов</label>
-        <div class="preset-row">
-          <button type="button" class="preset-btn" data-h="8">8 ч</button>
-          <button type="button" class="preset-btn" data-h="10">10 ч</button>
-          <button type="button" class="preset-btn active" data-h="11">11 ч</button>
-          <button type="button" class="preset-btn" data-h="12">12 ч</button>
-        </div>
-        <input type="text" inputmode="decimal" id="inpHours" class="input" data-dec-only value="11" placeholder="Например: 11" />
+        <label class="form-label" for="inpHours">Отработано часов</label>
+        <input type="text" inputmode="decimal" id="inpHours" class="input" data-dec-only placeholder="Например: 11" />
       </div>
 
       <div class="card">
@@ -1120,11 +1114,11 @@
         <div class="grid-2" style="margin-bottom:10px;">
           <div>
             <label class="form-label" for="inpTips">💵 Чаевые (₽)</label>
-            <input type="text" inputmode="numeric" pattern="[0-9]*" id="inpTips" class="input" data-int-only value="0" />
+            <input type="text" inputmode="numeric" pattern="[0-9]*" id="inpTips" class="input" data-int-only placeholder="0" />
           </div>
           <div>
             <label class="form-label" for="inpPenalty">⚠️ Штраф (₽)</label>
-            <input type="text" inputmode="numeric" pattern="[0-9]*" id="inpPenalty" class="input" data-int-only value="0" />
+            <input type="text" inputmode="numeric" pattern="[0-9]*" id="inpPenalty" class="input" data-int-only placeholder="0" />
           </div>
         </div>
         <label class="form-label" for="inpReason">Причина штрафа (если был)</label>
@@ -1850,8 +1844,7 @@
       state.editingShiftId = s.id;
       state.formRate = s.hourlyRate === 350 ? 350 : 300;
       document.getElementById("inpDate").value = s.shiftDate || toISODate(getBarNow());
-      document.getElementById("inpHours").value = String(s.hours);
-      document.querySelectorAll(".preset-btn").forEach(b => b.classList.toggle("active", Number(b.dataset.h) === Number(s.hours)));
+      document.getElementById("inpHours").value = s.hours ? String(s.hours) : "";
       state.form = {
         drink: s.drinkCount || 0,
         phone: s.phoneCount || 0,
@@ -1860,8 +1853,8 @@
       document.getElementById("valDrink").textContent = state.form.drink;
       document.getElementById("valPhone").textContent = state.form.phone;
       document.getElementById("valBuyout").textContent = state.form.buyout;
-      document.getElementById("inpTips").value = String(s.tips || 0);
-      document.getElementById("inpPenalty").value = String(s.penalty || 0);
+      document.getElementById("inpTips").value = s.tips ? String(s.tips) : "";
+      document.getElementById("inpPenalty").value = s.penalty ? String(s.penalty) : "";
       document.getElementById("inpReason").value = s.penaltyReason || "";
       document.getElementById("btnCancelEdit").style.display = "block";
       renderRateUI();
@@ -1872,11 +1865,13 @@
       state.editingShiftId = null;
       state.formRate = state.defaultHourlyRate;
       state.form = { drink: 0, phone: 0, buyout: 0 };
+      document.getElementById("inpDate").value = toISODate(getBarNow());
+      document.getElementById("inpHours").value = "";
       document.getElementById("valDrink").textContent = "0";
       document.getElementById("valPhone").textContent = "0";
       document.getElementById("valBuyout").textContent = "0";
-      document.getElementById("inpTips").value = "0";
-      document.getElementById("inpPenalty").value = "0";
+      document.getElementById("inpTips").value = "";
+      document.getElementById("inpPenalty").value = "";
       document.getElementById("inpReason").value = "";
       document.getElementById("btnCancelEdit").style.display = "none";
       renderRateUI();
@@ -1953,7 +1948,7 @@
       haptic("light");
       inpGoalModal.value = String(state.goal);
       goalModal.classList.add("open");
-      setTimeout(() => inpGoalModal.focus(), 50);
+      setTimeout(() => { inpGoalModal.focus(); inpGoalModal.select(); }, 50);
     });
 
     document.getElementById("btnCancelGoal").addEventListener("click", () => {
@@ -2210,18 +2205,8 @@
       renderCalendar();
     });
 
-    // Form presets & steppers
+    // Form date & steppers
     document.getElementById("inpDate").value = toISODate(getBarNow());
-
-    document.querySelectorAll(".preset-btn").forEach(btn => {
-      btn.addEventListener("click", () => {
-        haptic("light");
-        document.querySelectorAll(".preset-btn").forEach(b => b.classList.remove("active"));
-        btn.classList.add("active");
-        document.getElementById("inpHours").value = btn.dataset.h;
-        updateFormTotal();
-      });
-    });
 
     ["inpHours", "inpTips", "inpPenalty"].forEach(id => {
       document.getElementById(id).addEventListener("input", updateFormTotal);
@@ -2289,20 +2274,22 @@
       }
     });
 
-    // Strict numeric / decimal input filtering
+    // Strict numeric / decimal input filtering (no leading zeros)
     document.querySelectorAll("[data-int-only]").forEach(inp => {
       inp.addEventListener("input", () => {
-        const cleaned = inp.value.replace(/[^\d]/g, "");
+        const cleaned = inp.value.replace(/[^\d]/g, "").replace(/^0+(\d)/, "$1");
         if (inp.value !== cleaned) inp.value = cleaned;
+        updateFormTotal();
       });
     });
 
     document.querySelectorAll("[data-dec-only]").forEach(inp => {
       inp.addEventListener("input", () => {
-        let v = inp.value.replace(/,/g, ".").replace(/[^\d.]/g, "");
+        let v = inp.value.replace(/,/g, ".").replace(/[^\d.]/g, "").replace(/^0+(\d)/, "$1");
         const parts = v.split(".");
         if (parts.length > 2) v = parts[0] + "." + parts.slice(1).join("");
         if (inp.value !== v) inp.value = v;
+        updateFormTotal();
       });
     });
 
