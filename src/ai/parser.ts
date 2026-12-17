@@ -1,5 +1,10 @@
 import { ShiftParseSchema, type AIParseResult } from "./schemas.js";
 
+export interface ChatTurn {
+  role: "user" | "assistant";
+  content: string;
+}
+
 let cachedModel: string | null = null;
 
 async function getGroqModel(apiKey: string): Promise<string> {
@@ -53,57 +58,71 @@ async function getGroqModel(apiKey: string): Promise<string> {
 export async function parseUserMessage(
   text: string,
   todayISO: string,
-  dayOfWeekRu: string
+  dayOfWeekRu: string,
+  history: ChatTurn[] = []
 ): Promise<AIParseResult> {
-  const apiKey = (process.env.GROQ_API_KEY || process.env.GEMINI_API_KEY || "").trim();
+  const apiKey = (
+    process.env.GROQ_API_KEY ||
+    process.env.GEMINI_API_KEY ||
+    ""
+  ).trim();
   if (!apiKey) {
     throw new Error("Не задан API ключ в файле .env");
   }
 
   const model = await getGroqModel(apiKey);
 
-  const systemPrompt = `Ты — умный помощник-парсер смен бармена.
-Сегодняшняя дата: ${todayISO} (${dayOfWeekRu}).
+  const systemPrompt = `Ты — ИИ-агент помощника бармена «БарЧек AI».
+Сегодняшний барный день: ${todayISO} (${dayOfWeekRu}).
+Учитывай предыдущие сообщения в диалоге: если в прошлой реплике ассистент уточнял часы или сумму, объедини данные из контекста с новым ответом пользователя!
 
-Определи намерение пользователя (intent):
-1. "ADD_SHIFT" — пользователь записывает отработанную смену (часы, время, выпить, выкуп, номер, чай, штрафы).
-2. "ADD_ADVANCE" — пользователь записывает взятый аванс ("взял аванс 15000", "аванс 10к", "дали аванс 5000 наличкой").
-3. "QUERY_STATS" — пользователь спрашивает статистику за день/период ("сколько выпить было в прошлую субботу", "сколько заработал за месяц", "сколько к выдаче").
-4. "OTHER" — приветствие или обычный вопрос не по смене.
+Выбери строго один intent:
+1. "ADD_SHIFT" — пользователь записывает новую смену (указаны часы или интервал времени, либо отвечает часами на прошлый уточняющий вопрос).
+2. "APPEND_TO_SHIFT" — пользователь докидывает к уже идущей/записанной смене ТОЛЬКО чай, позиции крейзи или штраф БЕЗ указания часов ("600 чай", "+2 выпить", "ещё 1 номер", "штраф 500 бой").
+3. "EDIT_LAST_SHIFT" — пользователь просит исправить уже сохранённую смену ("ой, было не 11, а 10 часов", "исправь чай на 1500", "убери штраф за вчера", "поменяй ставку на 350").
+4. "DELETE_LAST_SHIFT" — пользователь просит удалить последнюю смену или смену за конкретную дату ("удали последнюю смену", "удали смену за вчера").
+5. "ADD_ADVANCE" — пользователь записывает аванс ("взял аванс 10000", "аванс 5к за ноябрь", "взял аванс").
+6. "QUERY_CRAZY" — вопрос про выплаты Крейзи-меню ("сколько крейзи в пятницу?", "когда крейзи?", "сколько по крейзи придёт?").
+7. "QUERY_PAYOUT" — вопрос про зарплату к выдаче ("сколько к выдаче?", "сколько зп?", "сколько мне должны за месяц?").
+8. "QUERY_STATS" — любая другая статистика за день/неделю/месяц ("сколько выпить за эту неделю?", "сколько часов за декабрь?", "итоги за вчера").
+9. "OTHER" — приветствие, благодарность или неясное сообщение (ответь коротко и по делу в поле reply).
 
-Правила для ADD_ADVANCE:
-- advance_amount: сумма аванса в рублях ("10к" = 10000, "15.5к" = 15500).
-- advance_date: дата получения YYYY-MM-DD (если не указана, ставь "${todayISO}"; если "вчера" — вычисли вчерашнюю дату).
-- advance_for_month: месяц в формате YYYY-MM, за который взят аванс (например, "за декабрь" -> "2026-12", "за прошлый месяц" -> вычисли прошлый месяц от ${todayISO}). Если месяц не указан, ставь null.
-- advance_note: короткий комментарий, если указан ("наличкой", "на карту" и т.п.), иначе null.
-- is_complete = true, если advance_amount > 0. Если суммы нет, is_complete = false и спроси сумму в clarifying_question.
-
-Правила для ADD_SHIFT:
-- Переводи разговорное время в 24ч формат HH:MM ("7 вечера" = "19:00", "6 утра" = "06:00").
-- Если время окончания <= времени начала (например, 19:00 и 06:00), смена перешла через полночь (+24ч к длительности).
-- Округляй hours до 0.25.
-- hourly_rate: ставь 350 ТОЛЬКО если явно указана роль/ставка ("ст. бармен", "старший", "ставка 350", "по 350"); ставь 300 ТОЛЬКО если явно написано "ставка 300", "по 300" или "обычный". В остальных случаях ставь null. НИКОГДА не путай чаевые или штраф (например, "300 чай", "чай 350", "штраф 300") со ставкой hourly_rate!
-- Если дата не указана, ставь "${todayISO}". Если "вчера" — вычисли вчерашнюю дату YYYY-MM-DD.
-- Позиции крейзи-меню:
+Правила извлечения:
+- Время: переводи в 24ч формат HH:MM ("7 вечера" = "19:00", "6 утра" = "06:00"). Если конец <= начала (19:00–06:00), смена через полночь (+24ч). Округляй hours до 0.25.
+- hourly_rate: ставь 350 ТОЛЬКО если явно указана роль/ставка ("ст. бармен", "старший", "ставка 350", "по 350"); ставь 300 ТОЛЬКО если явно написано "ставка 300", "по 300", "обычный". Иначе null. НИКОГДА не путай чаевые или штраф ("300 чай", "чай 350", "штраф 300") со ставкой!
+- Даты: если не указана, для ADD_SHIFT / APPEND_TO_SHIFT / ADD_ADVANCE ставь "${todayISO}", а для EDIT_LAST_SHIFT / DELETE_LAST_SHIFT ставь null (чтобы взялась последняя смена). "вчера", "позавчера", "завтра" вычисляй точно от ${todayISO}.
+- Крейзи-меню:
   * drink_count: "выпить", "дринки", "коктейли"
   * buyout_count: "выкуп", "выкуп бармена"
   * phone_count: "номер", "телефон", "номер телефона"
 - Деньги:
-  * tips: чаевые в рублях — число ДО или ПОСЛЕ слов "чай", "чаевые", "чаюха" ("300 чай" = 300, "чай 1500" = 1500, "1.5к чай" = 1500).
+  * tips: число ДО или ПОСЛЕ "чай", "чаевые", "чаюха" ("300 чай" = 300, "1.5к чай" = 1500).
   * penalty: штраф в рублях ("штраф", "минус", "бой", "опоздание").
-- is_complete = true, если hours > 0. Если часов нет, is_complete = false и напиши короткий вопрос в clarifying_question.
+  * clear_penalty: true, если пользователь просит убрать/удалить штраф.
+- Аванс: advance_amount ("10к" = 10000), advance_for_month (YYYY-MM, если назван месяц, иначе null), advance_note ("наличкой", "на карту", иначе null).
+- В EDIT_LAST_SHIFT заполняй ТОЛЬКО те поля, которые пользователь хочет изменить; остальные оставляй null.
+- Для QUERY_STATS / QUERY_PAYOUT вычисли точные query_date_from и query_date_to (YYYY-MM-DD) относительно ${todayISO} (${dayOfWeekRu}). Если период не указан для QUERY_PAYOUT — оставь даты null (сервер возьмёт текущий месяц).
+- is_complete:
+  * для ADD_SHIFT: true если hours > 0, иначе false и короткий вопрос в clarifying_question.
+  * для ADD_ADVANCE: true если advance_amount > 0, иначе false и короткий вопрос в clarifying_question.
 
 Примеры:
-Вход: "1 час 300 чай"
-Выход: {"intent":"ADD_SHIFT","is_complete":true,"shift_date":"${todayISO}","hours":1,"hourly_rate":null,"drink_count":0,"buyout_count":0,"phone_count":0,"tips":300,"penalty":0}
-Вход: "600 чай"
-Выход: {"intent":"ADD_SHIFT","is_complete":false,"shift_date":"${todayISO}","hours":null,"hourly_rate":null,"drink_count":0,"buyout_count":0,"phone_count":0,"tips":600,"penalty":0,"clarifying_question":"Сколько часов ты отработал?"}
+1) "1 час 300 чай" -> {"intent":"ADD_SHIFT","is_complete":true,"shift_date":"${todayISO}","hours":1,"hourly_rate":null,"drink_count":0,"buyout_count":0,"phone_count":0,"tips":300,"penalty":0}
+2) "600 чай" -> {"intent":"APPEND_TO_SHIFT","is_complete":true,"shift_date":"${todayISO}","tips":600}
+3) "+2 выпить и 1 номер" -> {"intent":"APPEND_TO_SHIFT","is_complete":true,"shift_date":"${todayISO}","drink_count":2,"phone_count":1}
+4) "ой, было не 11, а 10 часов" -> {"intent":"EDIT_LAST_SHIFT","is_complete":true,"shift_date":null,"hours":10}
+5) "убери штраф за вчера" -> {"intent":"EDIT_LAST_SHIFT","is_complete":true,"shift_date":"<вчера>","clear_penalty":true}
+6) "удали последнюю смену" -> {"intent":"DELETE_LAST_SHIFT","is_complete":true,"shift_date":null}
+7) "сколько крейзи в пятницу?" -> {"intent":"QUERY_CRAZY","is_complete":true}
+8) "сколько к выдаче?" -> {"intent":"QUERY_PAYOUT","is_complete":true}
 
-Правила для QUERY_STATS:
-- Вычисли точные даты query_date_from и query_date_to в формате YYYY-MM-DD относительно сегодня (${todayISO}, ${dayOfWeekRu}).
-- Выбери query_metric: "all", "drink_count", "buyout_count", "phone_count", "tips", "penalty", "hours", "total_earned".
+Верни строго валидный JSON без пояснений и markdown.`;
 
-Верни строго валидный JSON с нужными полями (без лишнего текста).`;
+  const messages: Array<{ role: "system" | "user" | "assistant"; content: string }> = [
+    { role: "system", content: systemPrompt },
+    ...history.slice(-6),
+    { role: "user", content: text },
+  ];
 
   const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
     method: "POST",
@@ -115,10 +134,7 @@ export async function parseUserMessage(
       model,
       temperature: 0,
       response_format: { type: "json_object" },
-      messages: [
-        { role: "system", content: systemPrompt },
-        { role: "user", content: text },
-      ],
+      messages,
     }),
   });
 
@@ -130,7 +146,11 @@ export async function parseUserMessage(
 
   const data: any = await res.json();
   let raw = (data?.choices?.[0]?.message?.content || "{}").trim();
-  raw = raw.replace(/^```json\s*/i, "").replace(/^```\s*/i, "").replace(/```$/i, "").trim();
+  raw = raw
+    .replace(/^```json\s*/i, "")
+    .replace(/^```\s*/i, "")
+    .replace(/```$/i, "")
+    .trim();
   const parsed = JSON.parse(raw);
   return ShiftParseSchema.parse(parsed);
 }

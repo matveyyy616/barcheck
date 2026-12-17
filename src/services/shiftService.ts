@@ -489,3 +489,336 @@ export async function addTipsToShiftByDate(
     },
   });
 }
+
+let userProfileTableReady = false;
+
+export async function ensureUserProfileTable() {
+  if (userProfileTableReady) return;
+  await prisma.$executeRawUnsafe(`
+    CREATE TABLE IF NOT EXISTS "UserProfile" (
+      "userId" BIGINT PRIMARY KEY,
+      "firstName" TEXT,
+      "lastName" TEXT,
+      "username" TEXT,
+      "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )
+  `);
+  userProfileTableReady = true;
+}
+
+export async function upsertUserProfile(
+  userId: bigint,
+  firstName?: string | null,
+  lastName?: string | null,
+  username?: string | null
+) {
+  try {
+    await ensureUserProfileTable();
+    const fn = firstName ? String(firstName).trim() || null : null;
+    const ln = lastName ? String(lastName).trim() || null : null;
+    const un = username ? String(username).trim() || null : null;
+    await prisma.$executeRaw`
+      INSERT INTO "UserProfile" ("userId", "firstName", "lastName", "username", "updatedAt")
+      VALUES (${userId}, ${fn}, ${ln}, ${un}, CURRENT_TIMESTAMP)
+      ON CONFLICT ("userId")
+      DO UPDATE SET
+        "firstName" = COALESCE(${fn}, "UserProfile"."firstName"),
+        "lastName" = COALESCE(${ln}, "UserProfile"."lastName"),
+        "username" = COALESCE(${un}, "UserProfile"."username"),
+        "updatedAt" = CURRENT_TIMESTAMP
+    `;
+  } catch (err) {
+    console.error("upsertUserProfile error:", err);
+  }
+}
+
+export interface AdminUserStat {
+  userId: string;
+  displayName: string;
+  username: string | null;
+  hourlyRate: number;
+  shiftsCount: number;
+  hours: number;
+  rateEarned: number;
+  crazyEarned: number;
+  tips: number;
+  penalty: number;
+  advancesTotal: number;
+  salaryRemaining: number;
+  totalEarned: number;
+}
+
+export async function getAllUsersStatsByRange(
+  dateFrom: string,
+  dateTo: string
+): Promise<{
+  users: AdminUserStat[];
+  teamTotals: {
+    shiftsCount: number;
+    hours: number;
+    rateEarned: number;
+    crazyEarned: number;
+    tips: number;
+    penalty: number;
+    advancesTotal: number;
+    salaryRemaining: number;
+    totalEarned: number;
+  };
+}> {
+  await Promise.all([ensureAdvancesTable(), ensureUserProfileTable()]);
+
+  const isMonthRange =
+    dateFrom.endsWith("-01") &&
+    (dateTo.endsWith("-28") ||
+      dateTo.endsWith("-29") ||
+      dateTo.endsWith("-30") ||
+      dateTo.endsWith("-31"));
+
+  const mFrom = dateFrom.slice(0, 7);
+  const mTo = dateTo.slice(0, 7);
+
+  const [dbUsers, profiles, shifts, advances] = await Promise.all([
+    prisma.user.findMany(),
+    prisma.$queryRaw<any[]>`
+      SELECT "userId", "firstName", "lastName", "username"
+      FROM "UserProfile"
+    `,
+    prisma.shift.findMany({
+      where: {
+        shiftDate: {
+          gte: dateFrom,
+          lte: dateTo,
+        },
+      },
+    }),
+    isMonthRange
+      ? prisma.$queryRaw<any[]>`
+          SELECT "userId", "amount"
+          FROM "Advance"
+          WHERE COALESCE("forMonth", LEFT("advanceDate", 7)) >= ${mFrom}
+            AND COALESCE("forMonth", LEFT("advanceDate", 7)) <= ${mTo}
+        `
+      : prisma.$queryRaw<any[]>`
+          SELECT "userId", "amount"
+          FROM "Advance"
+          WHERE "advanceDate" >= ${dateFrom} AND "advanceDate" <= ${dateTo}
+        `,
+  ]);
+
+  const profileMap = new Map<
+    string,
+    { firstName: string | null; lastName: string | null; username: string | null }
+  >();
+  for (const p of profiles) {
+    profileMap.set(String(p.userId), {
+      firstName: p.firstName ? String(p.firstName) : null,
+      lastName: p.lastName ? String(p.lastName) : null,
+      username: p.username ? String(p.username) : null,
+    });
+  }
+
+  const statsMap = new Map<string, AdminUserStat>();
+
+  const ensureStat = (uidStr: string, hourlyRate = RATES.HOURLY) => {
+    let st = statsMap.get(uidStr);
+    if (!st) {
+      const prof = profileMap.get(uidStr);
+      const fullName = [prof?.firstName, prof?.lastName]
+        .filter(Boolean)
+        .join(" ")
+        .trim();
+      st = {
+        userId: uidStr,
+        displayName: fullName || (prof?.username ? `@${prof.username}` : `ID ${uidStr}`),
+        username: prof?.username || null,
+        hourlyRate,
+        shiftsCount: 0,
+        hours: 0,
+        rateEarned: 0,
+        crazyEarned: 0,
+        tips: 0,
+        penalty: 0,
+        advancesTotal: 0,
+        salaryRemaining: 0,
+        totalEarned: 0,
+      };
+      statsMap.set(uidStr, st);
+    }
+    return st;
+  };
+
+  for (const u of dbUsers) {
+    ensureStat(u.id.toString(), u.hourlyRate || RATES.HOURLY);
+  }
+
+  for (const s of shifts) {
+    const st = ensureStat(s.userId.toString());
+    st.shiftsCount += 1;
+    st.hours += s.hours;
+    st.rateEarned += s.rateEarned;
+    st.crazyEarned += s.crazyEarned;
+    st.tips += s.tips;
+    st.penalty += s.penalty;
+    st.totalEarned += s.totalEarned;
+  }
+
+  for (const a of advances) {
+    const st = ensureStat(String(a.userId));
+    st.advancesTotal += Number(a.amount) || 0;
+  }
+
+  const users = Array.from(statsMap.values())
+    .map((u) => ({
+      ...u,
+      hours: Math.round(u.hours * 100) / 100,
+      salaryRemaining: u.rateEarned - u.penalty - u.advancesTotal,
+    }))
+    .sort((a, b) => b.totalEarned - a.totalEarned || b.shiftsCount - a.shiftsCount);
+
+  const teamTotals = users.reduce(
+    (acc, u) => {
+      acc.shiftsCount += u.shiftsCount;
+      acc.hours += u.hours;
+      acc.rateEarned += u.rateEarned;
+      acc.crazyEarned += u.crazyEarned;
+      acc.tips += u.tips;
+      acc.penalty += u.penalty;
+      acc.advancesTotal += u.advancesTotal;
+      acc.salaryRemaining += u.salaryRemaining;
+      acc.totalEarned += u.totalEarned;
+      return acc;
+    },
+    {
+      shiftsCount: 0,
+      hours: 0,
+      rateEarned: 0,
+      crazyEarned: 0,
+      tips: 0,
+      penalty: 0,
+      advancesTotal: 0,
+      salaryRemaining: 0,
+      totalEarned: 0,
+    }
+  );
+  teamTotals.hours = Math.round(teamTotals.hours * 100) / 100;
+
+  return { users, teamTotals };
+}
+
+export async function getShiftByDateOrLast(
+  userId: bigint,
+  shiftDate?: string | null
+) {
+  if (shiftDate) {
+    const onDate = await prisma.shift.findFirst({
+      where: { userId, shiftDate },
+      orderBy: { createdAt: "desc" },
+    });
+    if (onDate) return onDate;
+  }
+  return prisma.shift.findFirst({
+    where: { userId },
+    orderBy: [{ shiftDate: "desc" }, { createdAt: "desc" }],
+  });
+}
+
+export interface AppendShiftDelta {
+  drinkCount?: number;
+  buyoutCount?: number;
+  phoneCount?: number;
+  tips?: number;
+  penalty?: number;
+  penaltyReason?: string | null;
+}
+
+export interface ShiftSnapshot {
+  drinkCount: number;
+  buyoutCount: number;
+  phoneCount: number;
+  crazyEarned: number;
+  tips: number;
+  penalty: number;
+  penaltyReason: string | null;
+  totalEarned: number;
+}
+
+export async function appendToShiftByDate(
+  userId: bigint,
+  shiftDate: string,
+  delta: AppendShiftDelta
+): Promise<{ before: ShiftSnapshot; after: Awaited<ReturnType<typeof prisma.shift.update>> } | null> {
+  const existing = await prisma.shift.findFirst({
+    where: { userId, shiftDate },
+    orderBy: { createdAt: "desc" },
+  });
+  if (!existing) return null;
+
+  const dDrink = Math.max(0, Math.round(Number(delta.drinkCount) || 0));
+  const dBuyout = Math.max(0, Math.round(Number(delta.buyoutCount) || 0));
+  const dPhone = Math.max(0, Math.round(Number(delta.phoneCount) || 0));
+  const dTips = Math.max(0, Math.round(Number(delta.tips) || 0));
+  const dPen = Math.max(0, Math.round(Number(delta.penalty) || 0));
+
+  const before: ShiftSnapshot = {
+    drinkCount: existing.drinkCount,
+    buyoutCount: existing.buyoutCount,
+    phoneCount: existing.phoneCount,
+    crazyEarned: existing.crazyEarned,
+    tips: existing.tips,
+    penalty: existing.penalty,
+    penaltyReason: existing.penaltyReason,
+    totalEarned: existing.totalEarned,
+  };
+
+  const newDrink = existing.drinkCount + dDrink;
+  const newBuyout = existing.buyoutCount + dBuyout;
+  const newPhone = existing.phoneCount + dPhone;
+  const newCrazy =
+    newDrink * RATES.DRINK +
+    newBuyout * RATES.BUYOUT +
+    newPhone * RATES.PHONE;
+  const newTips = existing.tips + dTips;
+  const newPen = existing.penalty + dPen;
+  const newReason = delta.penaltyReason
+    ? existing.penaltyReason
+      ? `${existing.penaltyReason}, ${delta.penaltyReason}`
+      : delta.penaltyReason
+    : existing.penaltyReason;
+  const newTotal = existing.rateEarned + newCrazy + newTips - newPen;
+
+  const after = await prisma.shift.update({
+    where: { id: existing.id },
+    data: {
+      drinkCount: newDrink,
+      buyoutCount: newBuyout,
+      phoneCount: newPhone,
+      crazyEarned: newCrazy,
+      tips: newTips,
+      penalty: newPen,
+      penaltyReason: newReason,
+      totalEarned: newTotal,
+    },
+  });
+
+  return { before, after };
+}
+
+export async function restoreShiftSnapshot(
+  userId: bigint,
+  shiftId: string,
+  snap: ShiftSnapshot
+) {
+  await prisma.shift.updateMany({
+    where: { id: shiftId, userId },
+    data: {
+      drinkCount: snap.drinkCount,
+      buyoutCount: snap.buyoutCount,
+      phoneCount: snap.phoneCount,
+      crazyEarned: snap.crazyEarned,
+      tips: snap.tips,
+      penalty: snap.penalty,
+      penaltyReason: snap.penaltyReason,
+      totalEarned: snap.totalEarned,
+    },
+  });
+}

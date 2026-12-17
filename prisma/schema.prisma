@@ -67,3 +67,11 @@ model CrazyPayout {
 
   @@id([userId, weekStart])
 }
+
+model UserProfile {
+  userId    BigInt   @id
+  firstName String?
+  lastName  String?
+  username  String?
+  updatedAt DateTime @default(now())
+}

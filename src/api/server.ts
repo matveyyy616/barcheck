@@ -11,6 +11,7 @@ import {
   setCrazyWeekPaid,
   updateShift,
   updateUserHourlyRate,
+  upsertUserProfile,
 } from "../services/shiftService.js";
 
 export const app = new Hono();
@@ -41,7 +42,9 @@ function verifyTelegramInitData(initData: string, botToken: string): bigint | nu
     const userRaw = params.get("user");
     if (!userRaw) return null;
     const user = JSON.parse(userRaw);
-    return BigInt(user.id);
+    const uid = BigInt(user.id);
+    upsertUserProfile(uid, user.first_name, user.last_name, user.username);
+    return uid;
   } catch {
     return null;
   }
