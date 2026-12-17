@@ -8,6 +8,7 @@ import {
   deleteAdvance,
   deleteShift,
   getStatsByRange,
+  isUserBlocked,
   setCrazyWeekPaid,
   updateShift,
   updateUserHourlyRate,
@@ -60,6 +61,24 @@ function getUserIdFromRequest(c: any): bigint {
   // Фолбэк для локального теста в браузере
   return BigInt(1);
 }
+
+function isAdminId(userId: bigint): boolean {
+  const raw = (process.env.ADMIN_ID || "").trim();
+  if (!raw) return false;
+  return raw
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .includes(userId.toString());
+}
+
+app.use("/api/*", async (c, next) => {
+  const userId = getUserIdFromRequest(c);
+  if (!isAdminId(userId) && (await isUserBlocked(userId))) {
+    return c.json({ error: "Доступ ограничен", blocked: true }, 403);
+  }
+  await next();
+});
 
 app.get("/", (c) => {
   const html = readFileSync(join(process.cwd(), "public", "index.html"), "utf-8");

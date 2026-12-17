@@ -123,16 +123,19 @@ export async function getPendingFridayCrazyReminders(
   weekStart: string,
   weekEnd: string
 ): Promise<Array<{ userId: bigint; crazySum: number }>> {
-  await ensureCrazyPayoutsTable();
+  await Promise.all([ensureCrazyPayoutsTable(), ensureUserProfileTable()]);
   const rows: any[] = await prisma.$queryRaw`
     SELECT s."userId", SUM(s."crazyEarned")::int AS "crazySum"
     FROM "Shift" s
     LEFT JOIN "CrazyPayout" cp
       ON cp."userId" = s."userId" AND cp."weekStart" = ${weekStart}
+    LEFT JOIN "UserProfile" up
+      ON up."userId" = s."userId"
     WHERE s."shiftDate" >= ${weekStart}
       AND s."shiftDate" <= ${weekEnd}
       AND COALESCE(cp."paid", FALSE) = FALSE
       AND COALESCE(cp."notified", FALSE) = FALSE
+      AND COALESCE(up."blocked", FALSE) = FALSE
     GROUP BY s."userId"
     HAVING SUM(s."crazyEarned") > 0
   `;
@@ -500,10 +503,85 @@ export async function ensureUserProfileTable() {
       "firstName" TEXT,
       "lastName" TEXT,
       "username" TEXT,
+      "blocked" BOOLEAN NOT NULL DEFAULT FALSE,
       "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
     )
   `);
+  await prisma.$executeRawUnsafe(`
+    ALTER TABLE "UserProfile" ADD COLUMN IF NOT EXISTS "blocked" BOOLEAN NOT NULL DEFAULT FALSE
+  `);
   userProfileTableReady = true;
+}
+
+export async function isUserBlocked(userId: bigint): Promise<boolean> {
+  await ensureUserProfileTable();
+  const rows: any[] = await prisma.$queryRaw`
+    SELECT "blocked" FROM "UserProfile" WHERE "userId" = ${userId} LIMIT 1
+  `;
+  return Boolean(rows[0]?.blocked);
+}
+
+export async function setUserBlocked(userId: bigint, blocked: boolean): Promise<boolean> {
+  await ensureUserProfileTable();
+  await prisma.$executeRaw`
+    INSERT INTO "UserProfile" ("userId", "blocked", "updatedAt")
+    VALUES (${userId}, ${blocked}, CURRENT_TIMESTAMP)
+    ON CONFLICT ("userId")
+    DO UPDATE SET "blocked" = ${blocked}, "updatedAt" = CURRENT_TIMESTAMP
+  `;
+  return blocked;
+}
+
+export async function getAllUsersForAccessControl(): Promise<
+  Array<{
+    userId: string;
+    displayName: string;
+    username: string | null;
+    blocked: boolean;
+  }>
+> {
+  await ensureUserProfileTable();
+  const [dbUsers, profiles] = await Promise.all([
+    prisma.user.findMany(),
+    prisma.$queryRaw<any[]>`
+      SELECT "userId", "firstName", "lastName", "username", COALESCE("blocked", FALSE) AS "blocked"
+      FROM "UserProfile"
+    `,
+  ]);
+
+  const map = new Map<
+    string,
+    { userId: string; displayName: string; username: string | null; blocked: boolean }
+  >();
+
+  for (const p of profiles) {
+    const uid = String(p.userId);
+    const fullName = [p.firstName, p.lastName].filter(Boolean).join(" ").trim();
+    const uname = p.username ? String(p.username) : null;
+    map.set(uid, {
+      userId: uid,
+      displayName: fullName || (uname ? `@${uname}` : `ID ${uid}`),
+      username: uname,
+      blocked: Boolean(p.blocked),
+    });
+  }
+
+  for (const u of dbUsers) {
+    const uid = u.id.toString();
+    if (!map.has(uid)) {
+      map.set(uid, {
+        userId: uid,
+        displayName: `ID ${uid}`,
+        username: null,
+        blocked: false,
+      });
+    }
+  }
+
+  return Array.from(map.values()).sort((a, b) => {
+    if (a.blocked !== b.blocked) return a.blocked ? 1 : -1;
+    return a.displayName.localeCompare(b.displayName, "ru");
+  });
 }
 
 export async function upsertUserProfile(
@@ -536,6 +614,7 @@ export interface AdminUserStat {
   userId: string;
   displayName: string;
   username: string | null;
+  blocked: boolean;
   hourlyRate: number;
   shiftsCount: number;
   hours: number;
@@ -580,7 +659,7 @@ export async function getAllUsersStatsByRange(
   const [dbUsers, profiles, shifts, advances] = await Promise.all([
     prisma.user.findMany(),
     prisma.$queryRaw<any[]>`
-      SELECT "userId", "firstName", "lastName", "username"
+      SELECT "userId", "firstName", "lastName", "username", COALESCE("blocked", FALSE) AS "blocked"
       FROM "UserProfile"
     `,
     prisma.shift.findMany({
@@ -607,13 +686,14 @@ export async function getAllUsersStatsByRange(
 
   const profileMap = new Map<
     string,
-    { firstName: string | null; lastName: string | null; username: string | null }
+    { firstName: string | null; lastName: string | null; username: string | null; blocked: boolean }
   >();
   for (const p of profiles) {
     profileMap.set(String(p.userId), {
       firstName: p.firstName ? String(p.firstName) : null,
       lastName: p.lastName ? String(p.lastName) : null,
       username: p.username ? String(p.username) : null,
+      blocked: Boolean(p.blocked),
     });
   }
 
@@ -631,6 +711,7 @@ export async function getAllUsersStatsByRange(
         userId: uidStr,
         displayName: fullName || (prof?.username ? `@${prof.username}` : `ID ${uidStr}`),
         username: prof?.username || null,
+        blocked: Boolean(prof?.blocked),
         hourlyRate,
         shiftsCount: 0,
         hours: 0,

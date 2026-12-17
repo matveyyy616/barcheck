@@ -8,14 +8,17 @@ import {
   deleteAdvance,
   deleteShift,
   ensureUser,
+  getAllUsersForAccessControl,
   getAllUsersStatsByRange,
   getCrazyPaidWeeks,
+  isUserBlocked,
   getPendingFridayCrazyReminders,
   getShiftByDateOrLast,
   getStatsByRange,
   markCrazyWeekNotified,
   restoreShiftSnapshot,
   setCrazyWeekPaid,
+  setUserBlocked,
   updateShift,
   upsertUserProfile,
   RATES,
@@ -30,6 +33,25 @@ if (!token) {
 }
 
 export const bot = new Bot(token);
+
+// Проверка блокировки пользователя перед любыми командами и сообщениями
+bot.use(async (ctx, next) => {
+  if (ctx.from && !isAdminUser(ctx.from.id)) {
+    const blocked = await isUserBlocked(BigInt(ctx.from.id));
+    if (blocked) {
+      if (ctx.callbackQuery) {
+        await ctx.answerCallbackQuery({
+          text: "⛔ Доступ ограничен",
+          show_alert: true,
+        });
+      } else if (ctx.message) {
+        await ctx.reply("⛔ Доступ ограничен.");
+      }
+      return;
+    }
+  }
+  await next();
+});
 
 // Временные хранилища черновиков и откатов
 const pendingShifts = new Map<string, ShiftInput>();
@@ -164,7 +186,8 @@ async function buildAdminReport(period: "this_month" | "prev_month" | "this_week
           ? ` (@${escapeMd(u.username)})`
           : "";
       const role = u.hourlyRate === 350 ? " ⭐" : "";
-      lines.push(`👤 *${name}*${uname}${role}`);
+      const blockBadge = u.blocked ? " 🚫" : "";
+      lines.push(`👤 *${name}*${uname}${role}${blockBadge}`);
       if (u.shiftsCount === 0 && u.advancesTotal === 0) {
         lines.push(`   _Нет смен за этот период_`);
       } else {
@@ -193,7 +216,8 @@ async function buildAdminReport(period: "this_month" | "prev_month" | "this_week
     .text(period === "this_month" ? "● Этот месяц" : "Этот месяц", "admin_stats:this_month")
     .text(period === "prev_month" ? "● Прошлый" : "Прошлый месяц", "admin_stats:prev_month")
     .row()
-    .text(period === "this_week" ? "● Эта неделя" : "Эта неделя", "admin_stats:this_week");
+    .text(period === "this_week" ? "● Эта неделя" : "Эта неделя", "admin_stats:this_week")
+    .text("🚫 Доступ", "admin_access");
 
   return { text: lines.join("\n"), kb };
 }
@@ -889,3 +913,69 @@ setTimeout(() => {
 setInterval(() => {
   checkFridayCrazyReminders();
 }, 15 * 60 * 1000);
+
+async function buildAdminAccessMenu() {
+  const users = await getAllUsersForAccessControl();
+  const lines = [
+    `🚫 *Управление доступом*`,
+    `Нажми на сотрудника, чтобы заблокировать или вернуть доступ:`,
+    ``,
+    `✅ — активен · 🚫 — заблокирован`,
+  ];
+
+  const kb = new InlineKeyboard();
+  for (const u of users) {
+    const isAdm = isAdminUser(Number(u.userId));
+    const icon = isAdm ? "👑" : u.blocked ? "🚫" : "✅";
+    const label = `${icon} ${u.displayName}`.slice(0, 48);
+    kb.text(label, `admin_toggle_block:${u.userId}`).row();
+  }
+  kb.text("⬅️ Назад к отчёту", "admin_stats:this_month");
+
+  return { text: lines.join("\n"), kb };
+}
+
+bot.callbackQuery("admin_access", async (ctx) => {
+  if (!ctx.from || !isAdminUser(ctx.from.id)) {
+    await ctx.answerCallbackQuery({ text: "Нет доступа", show_alert: true });
+    return;
+  }
+  const { text, kb } = await buildAdminAccessMenu();
+  try {
+    await ctx.editMessageText(text, {
+      parse_mode: "Markdown",
+      reply_markup: kb,
+    });
+  } catch {}
+  await ctx.answerCallbackQuery();
+});
+
+bot.callbackQuery(/^admin_toggle_block:(\d+)$/, async (ctx) => {
+  if (!ctx.from || !isAdminUser(ctx.from.id)) {
+    await ctx.answerCallbackQuery({ text: "Нет доступа", show_alert: true });
+    return;
+  }
+  const targetIdStr = ctx.match[1];
+  if (isAdminUser(Number(targetIdStr))) {
+    await ctx.answerCallbackQuery({
+      text: "Нельзя заблокировать администратора",
+      show_alert: true,
+    });
+    return;
+  }
+
+  const targetId = BigInt(targetIdStr);
+  const currentlyBlocked = await isUserBlocked(targetId);
+  await setUserBlocked(targetId, !currentlyBlocked);
+
+  const { text, kb } = await buildAdminAccessMenu();
+  try {
+    await ctx.editMessageText(text, {
+      parse_mode: "Markdown",
+      reply_markup: kb,
+    });
+  } catch {}
+  await ctx.answerCallbackQuery({
+    text: !currentlyBlocked ? "🚫 Пользователь заблокирован" : "✅ Доступ возвращён",
+  });
+});

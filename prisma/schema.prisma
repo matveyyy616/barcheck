@@ -74,4 +74,5 @@ model UserProfile {
   lastName  String?
   username  String?
   updatedAt DateTime @default(now())
+  blocked   Boolean  @default(false)
 }
