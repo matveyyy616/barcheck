@@ -103,7 +103,7 @@ export async function parseUserMessage(
 - В EDIT_LAST_SHIFT заполняй ТОЛЬКО те поля, которые пользователь хочет изменить; остальные оставляй null.
 - Для QUERY_STATS / QUERY_PAYOUT вычисли точные query_date_from и query_date_to (YYYY-MM-DD) относительно ${todayISO} (${dayOfWeekRu}). Если период не указан для QUERY_PAYOUT — оставь даты null (сервер возьмёт текущий месяц).
 - is_complete:
-  * для ADD_SHIFT: true если hours > 0, иначе false и короткий вопрос в clarifying_question.
+  * для ADD_SHIFT: true если hours > 0, ЛИБО если явно указано 0 часов (hours = 0) и есть позиции крейзи-меню (выпить/выкуп/номер). Иначе false и короткий вопрос в clarifying_question.
   * для ADD_ADVANCE: true если advance_amount > 0, иначе false и короткий вопрос в clarifying_question.
 
 Примеры:
@@ -115,6 +115,7 @@ export async function parseUserMessage(
 6) "удали последнюю смену" -> {"intent":"DELETE_LAST_SHIFT","is_complete":true,"shift_date":null}
 7) "сколько крейзи в пятницу?" -> {"intent":"QUERY_CRAZY","is_complete":true}
 8) "сколько к выдаче?" -> {"intent":"QUERY_PAYOUT","is_complete":true}
+9) "1 выкуп 0 часов" -> {"intent":"ADD_SHIFT","is_complete":true,"shift_date":"${todayISO}","hours":0,"buyout_count":1}
 
 Верни строго валидный JSON без пояснений и markdown.`;
 

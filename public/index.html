@@ -2229,11 +2229,12 @@
 
     document.getElementById("btnSaveShift").addEventListener("click", async () => {
       const btn = document.getElementById("btnSaveShift");
-      const hours = Number(document.getElementById("inpHours").value);
+      const hours = Number(document.getElementById("inpHours").value) || 0;
       const shiftDate = document.getElementById("inpDate").value || toISODate(getBarNow());
-      if (!hours || hours <= 0) {
+      const hasCrazy = state.form.drink > 0 || state.form.phone > 0 || state.form.buyout > 0;
+      if (hours < 0 || (hours === 0 && !hasCrazy)) {
         haptic("error");
-        showToast("Укажи количество часов");
+        showToast("Укажи часы или позиции крейзи-меню");
         return;
       }
 

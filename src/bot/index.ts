@@ -227,8 +227,10 @@ function buildShiftPreviewLines(draft: ShiftInput, hourlyRate: number, title: st
   const rateLabel = hourlyRate === 350 ? `${hourlyRate} ₽ (ст. бармен)` : `${hourlyRate} ₽`;
   const lines = [
     title,
-    `• Ставка: ${draft.hours} ч × ${rateLabel} = *${fmt(money.rateEarned)}*` +
-      (draft.startTime && draft.endTime ? ` (${draft.startTime}–${draft.endTime})` : ""),
+    draft.hours > 0
+      ? `• Ставка: ${draft.hours} ч × ${rateLabel} = *${fmt(money.rateEarned)}*` +
+        (draft.startTime && draft.endTime ? ` (${draft.startTime}–${draft.endTime})` : "")
+      : `• Ставка: 0 ч (только крейзи-меню)`,
   ];
   if (draft.drinkCount)
     lines.push(
@@ -444,9 +446,9 @@ bot.on("message:text", async (ctx) => {
         return;
       }
 
-      if (result.hours !== undefined && (result.hours <= 0 || result.hours > 24)) {
+      if (result.hours !== undefined && (result.hours < 0 || result.hours > 24)) {
         await ctx.reply(
-          `${result.hours} ч за одну смену — похоже на опечатку. Укажи от 0.25 до 24 часов.`
+          `${result.hours} ч за одну смену — похоже на опечатку. Укажи от 0 до 24 часов.`
         );
         return;
       }
@@ -515,16 +517,21 @@ bot.on("message:text", async (ctx) => {
     }
 
     // 6. APPEND_TO_SHIFT (или ADD_SHIFT без часов, но с чаем/крейзи/штрафом)
-    const hasAppendPayload =
-      (result.tips ?? 0) > 0 ||
+    const hasCrazyPayload =
       (result.drink_count ?? 0) > 0 ||
       (result.phone_count ?? 0) > 0 ||
-      (result.buyout_count ?? 0) > 0 ||
+      (result.buyout_count ?? 0) > 0;
+    const hasAppendPayload =
+      (result.tips ?? 0) > 0 ||
+      hasCrazyPayload ||
       (result.penalty ?? 0) > 0;
+    const isExplicitZeroHoursCrazy =
+      result.intent === "ADD_SHIFT" && result.hours === 0 && hasCrazyPayload;
 
     if (
-      result.intent === "APPEND_TO_SHIFT" ||
-      (result.intent === "ADD_SHIFT" && (!result.hours || result.hours <= 0) && hasAppendPayload)
+      !isExplicitZeroHoursCrazy &&
+      (result.intent === "APPEND_TO_SHIFT" ||
+        (result.intent === "ADD_SHIFT" && (!result.hours || result.hours <= 0) && hasAppendPayload))
     ) {
       if ((result.tips ?? 0) < 0 || (result.penalty ?? 0) < 0) {
         await ctx.reply("Сумма чаевых или штрафа не может быть отрицательной.");
@@ -569,16 +576,40 @@ bot.on("message:text", async (ctx) => {
         if (result.buyout_count) parts.push(`${result.buyout_count} выкуп`);
         if (result.penalty) parts.push(`штраф ${fmt(result.penalty)}`);
 
-        const q = `За ${targetDate} ещё нет смены. Я запомнил (${parts.join(", ")}) — напиши просто, сколько часов ты отработал?`;
+        const q = `За ${targetDate} ещё нет смены. Я запомнил (${parts.join(", ")}) — напиши, сколько часов ты отработал, или запиши без часов:`;
         pushSessionTurn(tgId, text, q);
-        await ctx.reply(q);
+
+        if (hasCrazyPayload) {
+          const user = await ensureUser(userId);
+          const draftId = `${tgId}_${Date.now()}`;
+          pendingShifts.set(draftId, {
+            shiftDate: targetDate,
+            startTime: null,
+            endTime: null,
+            hours: 0,
+            hourlyRate: user.hourlyRate || RATES.HOURLY,
+            drinkCount: result.drink_count ?? 0,
+            buyoutCount: result.buyout_count ?? 0,
+            phoneCount: result.phone_count ?? 0,
+            tips: result.tips ?? 0,
+            penalty: result.penalty ?? 0,
+            penaltyReason: result.penalty_reason ?? null,
+            rawText: text,
+          });
+          const kb = new InlineKeyboard()
+            .text("✅ Записать без часов (0 ч)", `save:${draftId}`)
+            .text("❌ Отмена", `cancel:${draftId}`);
+          await ctx.reply(q, { reply_markup: kb });
+        } else {
+          await ctx.reply(q);
+        }
       }
       return;
     }
 
     // 7. ADD_SHIFT
     if (result.intent === "ADD_SHIFT") {
-      if (result.hours !== undefined && result.hours > 24) {
+      if (result.hours !== undefined && (result.hours < 0 || result.hours > 24)) {
         await ctx.reply(
           `${result.hours} ч за одну смену — похоже на опечатку. Проверь количество часов и напиши ещё раз.`
         );
@@ -589,7 +620,8 @@ bot.on("message:text", async (ctx) => {
         return;
       }
 
-      if (!result.is_complete || !result.hours || result.hours <= 0) {
+      const validZeroCrazy = result.hours === 0 && hasCrazyPayload;
+      if (!validZeroCrazy && (!result.is_complete || !result.hours || result.hours <= 0)) {
         const q =
           result.clarifying_question ||
           "Сколько часов ты отработал? Напиши время или количество часов.";
