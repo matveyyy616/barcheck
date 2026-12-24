@@ -74,5 +74,6 @@ model UserProfile {
   lastName  String?
   username  String?
   updatedAt DateTime @default(now())
-  blocked   Boolean  @default(false)
+  blocked     Boolean  @default(false)
+  monthlyGoal Int      @default(150000)
 }

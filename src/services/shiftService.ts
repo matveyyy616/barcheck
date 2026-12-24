@@ -10,6 +10,23 @@ export const RATES = {
   PHONE: 4500,
 } as const;
 
+const PROFILE_CACHE_TTL_MS = 10 * 60 * 1000;
+const userProfileCache = new Map<string, number>();
+
+function isFullMonthRange(dateFrom?: string, dateTo?: string): boolean {
+  if (!dateFrom || !dateTo) return false;
+  if (!/^\d{4}-\d{2}-01$/.test(dateFrom)) return false;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateTo)) return false;
+  const [yStr, mStr, dStr] = dateTo.split("-");
+  const y = Number(yStr);
+  const m = Number(mStr);
+  const d = Number(dStr);
+  if (!y || !m || !d) return false;
+  const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  return d === lastDay && dateFrom <= dateTo;
+}
+
+
 export interface ShiftInput {
   shiftDate: string;
   startTime?: string | null;
@@ -149,13 +166,13 @@ export function calculateShiftMoney(
   input: ShiftInput,
   defaultHourlyRate: number = RATES.HOURLY
 ) {
-  const hours = Number(input.hours) || 0;
-  const hourlyRate = Number(input.hourlyRate) || defaultHourlyRate;
-  const drinkCount = Number(input.drinkCount) || 0;
-  const buyoutCount = Number(input.buyoutCount) || 0;
-  const phoneCount = Number(input.phoneCount) || 0;
-  const tips = Number(input.tips) || 0;
-  const penalty = Number(input.penalty) || 0;
+  const hours = Math.max(0, Number(input.hours) || 0);
+  const hourlyRate = Number(input.hourlyRate) === 350 ? 350 : Number(input.hourlyRate) === 300 ? 300 : defaultHourlyRate;
+  const drinkCount = Math.max(0, Math.round(Number(input.drinkCount) || 0));
+  const buyoutCount = Math.max(0, Math.round(Number(input.buyoutCount) || 0));
+  const phoneCount = Math.max(0, Math.round(Number(input.phoneCount) || 0));
+  const tips = Math.max(0, Math.round(Number(input.tips) || 0));
+  const penalty = Math.max(0, Math.round(Number(input.penalty) || 0));
 
   const rateEarned = Math.round(hours * hourlyRate);
   const crazyEarned =
@@ -286,12 +303,7 @@ export async function getAdvancesByRange(
   await ensureAdvancesTable();
   let rows: any[];
   if (dateFrom && dateTo) {
-    const isMonthRange =
-      dateFrom.endsWith("-01") &&
-      (dateTo.endsWith("-28") ||
-        dateTo.endsWith("-29") ||
-        dateTo.endsWith("-30") ||
-        dateTo.endsWith("-31"));
+    const isMonthRange = isFullMonthRange(dateFrom, dateTo);
     if (isMonthRange) {
       const mFrom = dateFrom.slice(0, 7);
       const mTo = dateTo.slice(0, 7);
@@ -368,7 +380,7 @@ export async function getStatsByRange(
     if (dateTo) where.shiftDate.lte = dateTo;
   }
 
-  const [user, shifts, advances, crazyPaidWeeks] = await Promise.all([
+  const [user, shifts, advances, crazyPaidWeeks, monthlyGoal] = await Promise.all([
     ensureUser(userId),
     prisma.shift.findMany({
       where,
@@ -376,6 +388,7 @@ export async function getStatsByRange(
     }),
     getAdvancesByRange(userId, dateFrom, dateTo),
     getCrazyPaidWeeks(userId),
+    getUserMonthlyGoal(userId),
   ]);
 
   const totals = shifts.reduce(
@@ -432,6 +445,7 @@ export async function getStatsByRange(
     crazyPaidWeeks,
     user: {
       hourlyRate: user.hourlyRate || RATES.HOURLY,
+      monthlyGoal,
     },
   };
 }
@@ -510,7 +524,31 @@ export async function ensureUserProfileTable() {
   await prisma.$executeRawUnsafe(`
     ALTER TABLE "UserProfile" ADD COLUMN IF NOT EXISTS "blocked" BOOLEAN NOT NULL DEFAULT FALSE
   `);
+  await prisma.$executeRawUnsafe(`
+    ALTER TABLE "UserProfile" ADD COLUMN IF NOT EXISTS "monthlyGoal" INTEGER NOT NULL DEFAULT 150000
+  `);
   userProfileTableReady = true;
+}
+
+export async function getUserMonthlyGoal(userId: bigint): Promise<number> {
+  await ensureUserProfileTable();
+  const rows: any[] = await prisma.$queryRaw`
+    SELECT "monthlyGoal" FROM "UserProfile" WHERE "userId" = ${userId} LIMIT 1
+  `;
+  const val = Number(rows[0]?.monthlyGoal);
+  return Number.isFinite(val) && val >= 1000 ? Math.round(val) : 150000;
+}
+
+export async function updateUserMonthlyGoal(userId: bigint, goal: number): Promise<number> {
+  await ensureUserProfileTable();
+  const cleanGoal = Math.max(1000, Math.min(10000000, Math.round(Number(goal) || 150000)));
+  await prisma.$executeRaw`
+    INSERT INTO "UserProfile" ("userId", "monthlyGoal", "updatedAt")
+    VALUES (${userId}, ${cleanGoal}, CURRENT_TIMESTAMP)
+    ON CONFLICT ("userId")
+    DO UPDATE SET "monthlyGoal" = ${cleanGoal}, "updatedAt" = CURRENT_TIMESTAMP
+  `;
+  return cleanGoal;
 }
 
 export async function isUserBlocked(userId: bigint): Promise<boolean> {
@@ -591,6 +629,13 @@ export async function upsertUserProfile(
   username?: string | null
 ) {
   try {
+    const cacheKey = userId.toString();
+    const lastSync = userProfileCache.get(cacheKey);
+    const now = Date.now();
+    if (lastSync && now - lastSync < PROFILE_CACHE_TTL_MS) {
+      return;
+    }
+    userProfileCache.set(cacheKey, now);
     await ensureUserProfileTable();
     const fn = firstName ? String(firstName).trim() || null : null;
     const ln = lastName ? String(lastName).trim() || null : null;
@@ -646,12 +691,7 @@ export async function getAllUsersStatsByRange(
 }> {
   await Promise.all([ensureAdvancesTable(), ensureUserProfileTable()]);
 
-  const isMonthRange =
-    dateFrom.endsWith("-01") &&
-    (dateTo.endsWith("-28") ||
-      dateTo.endsWith("-29") ||
-      dateTo.endsWith("-30") ||
-      dateTo.endsWith("-31"));
+  const isMonthRange = isFullMonthRange(dateFrom, dateTo);
 
   const mFrom = dateFrom.slice(0, 7);
   const mTo = dateTo.slice(0, 7);
