@@ -6,9 +6,24 @@ export const prisma = new PrismaClient();
 export const RATES = {
   HOURLY: 300,
   DRINK: 450,
+  BODY_TEQUILA: 1350,
+  DEMO_BUYOUT: 3150,
   BUYOUT: 9000,
   PHONE: 4500,
 } as const;
+
+let shiftExtraColumnsReady = false;
+
+export async function ensureShiftExtraColumns() {
+  if (shiftExtraColumnsReady) return;
+  await prisma.$executeRawUnsafe(`
+    ALTER TABLE "Shift" ADD COLUMN IF NOT EXISTS "bodyTequilaCount" INTEGER NOT NULL DEFAULT 0
+  `);
+  await prisma.$executeRawUnsafe(`
+    ALTER TABLE "Shift" ADD COLUMN IF NOT EXISTS "demoBuyoutCount" INTEGER NOT NULL DEFAULT 0
+  `);
+  shiftExtraColumnsReady = true;
+}
 
 const PROFILE_CACHE_TTL_MS = 10 * 60 * 1000;
 const userProfileCache = new Map<string, number>();
@@ -34,6 +49,8 @@ export interface ShiftInput {
   hours: number;
   hourlyRate?: number;
   drinkCount?: number;
+  bodyTequilaCount?: number;
+  demoBuyoutCount?: number;
   buyoutCount?: number;
   phoneCount?: number;
   tips?: number;
@@ -169,6 +186,8 @@ export function calculateShiftMoney(
   const hours = Math.max(0, Number(input.hours) || 0);
   const hourlyRate = Number(input.hourlyRate) === 350 ? 350 : Number(input.hourlyRate) === 300 ? 300 : defaultHourlyRate;
   const drinkCount = Math.max(0, Math.round(Number(input.drinkCount) || 0));
+  const bodyTequilaCount = Math.max(0, Math.round(Number(input.bodyTequilaCount) || 0));
+  const demoBuyoutCount = Math.max(0, Math.round(Number(input.demoBuyoutCount) || 0));
   const buyoutCount = Math.max(0, Math.round(Number(input.buyoutCount) || 0));
   const phoneCount = Math.max(0, Math.round(Number(input.phoneCount) || 0));
   const tips = Math.max(0, Math.round(Number(input.tips) || 0));
@@ -177,6 +196,8 @@ export function calculateShiftMoney(
   const rateEarned = Math.round(hours * hourlyRate);
   const crazyEarned =
     drinkCount * RATES.DRINK +
+    bodyTequilaCount * RATES.BODY_TEQUILA +
+    demoBuyoutCount * RATES.DEMO_BUYOUT +
     buyoutCount * RATES.BUYOUT +
     phoneCount * RATES.PHONE;
   const totalEarned = rateEarned + crazyEarned + tips - penalty;
@@ -241,6 +262,7 @@ export async function updateUserHourlyRate(
 }
 
 export async function createShift(userId: bigint, input: ShiftInput) {
+  await ensureShiftExtraColumns();
   const user = await ensureUser(userId);
   const money = calculateShiftMoney(input, user.hourlyRate || RATES.HOURLY);
 
@@ -253,6 +275,8 @@ export async function createShift(userId: bigint, input: ShiftInput) {
       hours: input.hours,
       rateEarned: money.rateEarned,
       drinkCount: input.drinkCount ?? 0,
+      bodyTequilaCount: input.bodyTequilaCount ?? 0,
+      demoBuyoutCount: input.demoBuyoutCount ?? 0,
       buyoutCount: input.buyoutCount ?? 0,
       phoneCount: input.phoneCount ?? 0,
       crazyEarned: money.crazyEarned,
@@ -373,6 +397,7 @@ export async function getStatsByRange(
   dateFrom?: string,
   dateTo?: string
 ) {
+  await ensureShiftExtraColumns();
   const where: any = { userId };
   if (dateFrom || dateTo) {
     where.shiftDate = {};
@@ -397,6 +422,8 @@ export async function getStatsByRange(
       acc.hours += s.hours;
       acc.rateEarned += s.rateEarned;
       acc.drinkCount += s.drinkCount;
+      acc.bodyTequilaCount += s.bodyTequilaCount;
+      acc.demoBuyoutCount += s.demoBuyoutCount;
       acc.buyoutCount += s.buyoutCount;
       acc.phoneCount += s.phoneCount;
       acc.crazyEarned += s.crazyEarned;
@@ -410,6 +437,8 @@ export async function getStatsByRange(
       hours: 0,
       rateEarned: 0,
       drinkCount: 0,
+      bodyTequilaCount: 0,
+      demoBuyoutCount: 0,
       buyoutCount: 0,
       phoneCount: 0,
       crazyEarned: 0,
@@ -430,6 +459,8 @@ export async function getStatsByRange(
     totals: {
       ...totals,
       drinkEarned: totals.drinkCount * RATES.DRINK,
+      bodyTequilaEarned: totals.bodyTequilaCount * RATES.BODY_TEQUILA,
+      demoBuyoutEarned: totals.demoBuyoutCount * RATES.DEMO_BUYOUT,
       buyoutEarned: totals.buyoutCount * RATES.BUYOUT,
       phoneEarned: totals.phoneCount * RATES.PHONE,
       realHourlyRate,
@@ -455,6 +486,7 @@ export async function updateShift(
   shiftId: string,
   input: ShiftInput
 ) {
+  await ensureShiftExtraColumns();
   const user = await ensureUser(userId);
   const money = calculateShiftMoney(input, user.hourlyRate || RATES.HOURLY);
   await prisma.shift.updateMany({
@@ -466,6 +498,8 @@ export async function updateShift(
       hours: input.hours,
       rateEarned: money.rateEarned,
       drinkCount: input.drinkCount ?? 0,
+      bodyTequilaCount: input.bodyTequilaCount ?? 0,
+      demoBuyoutCount: input.demoBuyoutCount ?? 0,
       buyoutCount: input.buyoutCount ?? 0,
       phoneCount: input.phoneCount ?? 0,
       crazyEarned: money.crazyEarned,
@@ -479,6 +513,7 @@ export async function updateShift(
 }
 
 export async function deleteShift(userId: bigint, shiftId: string) {
+  await ensureShiftExtraColumns();
   return prisma.shift.deleteMany({
     where: { id: shiftId, userId },
   });
@@ -489,6 +524,7 @@ export async function addTipsToShiftByDate(
   shiftDate: string,
   addedTips: number
 ) {
+  await ensureShiftExtraColumns();
   const existing = await prisma.shift.findFirst({
     where: { userId, shiftDate },
     orderBy: { createdAt: "desc" },
@@ -689,7 +725,7 @@ export async function getAllUsersStatsByRange(
     totalEarned: number;
   };
 }> {
-  await Promise.all([ensureAdvancesTable(), ensureUserProfileTable()]);
+  await Promise.all([ensureAdvancesTable(), ensureUserProfileTable(), ensureShiftExtraColumns()]);
 
   const isMonthRange = isFullMonthRange(dateFrom, dateTo);
 
@@ -830,6 +866,7 @@ export async function getShiftByDateOrLast(
   userId: bigint,
   shiftDate?: string | null
 ) {
+  await ensureShiftExtraColumns();
   if (shiftDate) {
     const onDate = await prisma.shift.findFirst({
       where: { userId, shiftDate },
@@ -845,6 +882,8 @@ export async function getShiftByDateOrLast(
 
 export interface AppendShiftDelta {
   drinkCount?: number;
+  bodyTequilaCount?: number;
+  demoBuyoutCount?: number;
   buyoutCount?: number;
   phoneCount?: number;
   tips?: number;
@@ -854,6 +893,8 @@ export interface AppendShiftDelta {
 
 export interface ShiftSnapshot {
   drinkCount: number;
+  bodyTequilaCount: number;
+  demoBuyoutCount: number;
   buyoutCount: number;
   phoneCount: number;
   crazyEarned: number;
@@ -868,6 +909,7 @@ export async function appendToShiftByDate(
   shiftDate: string,
   delta: AppendShiftDelta
 ): Promise<{ before: ShiftSnapshot; after: Awaited<ReturnType<typeof prisma.shift.update>> } | null> {
+  await ensureShiftExtraColumns();
   const existing = await prisma.shift.findFirst({
     where: { userId, shiftDate },
     orderBy: { createdAt: "desc" },
@@ -875,6 +917,8 @@ export async function appendToShiftByDate(
   if (!existing) return null;
 
   const dDrink = Math.max(0, Math.round(Number(delta.drinkCount) || 0));
+  const dBodyTequila = Math.max(0, Math.round(Number(delta.bodyTequilaCount) || 0));
+  const dDemoBuyout = Math.max(0, Math.round(Number(delta.demoBuyoutCount) || 0));
   const dBuyout = Math.max(0, Math.round(Number(delta.buyoutCount) || 0));
   const dPhone = Math.max(0, Math.round(Number(delta.phoneCount) || 0));
   const dTips = Math.max(0, Math.round(Number(delta.tips) || 0));
@@ -882,6 +926,8 @@ export async function appendToShiftByDate(
 
   const before: ShiftSnapshot = {
     drinkCount: existing.drinkCount,
+    bodyTequilaCount: existing.bodyTequilaCount,
+    demoBuyoutCount: existing.demoBuyoutCount,
     buyoutCount: existing.buyoutCount,
     phoneCount: existing.phoneCount,
     crazyEarned: existing.crazyEarned,
@@ -892,10 +938,14 @@ export async function appendToShiftByDate(
   };
 
   const newDrink = existing.drinkCount + dDrink;
+  const newBodyTequila = existing.bodyTequilaCount + dBodyTequila;
+  const newDemoBuyout = existing.demoBuyoutCount + dDemoBuyout;
   const newBuyout = existing.buyoutCount + dBuyout;
   const newPhone = existing.phoneCount + dPhone;
   const newCrazy =
     newDrink * RATES.DRINK +
+    newBodyTequila * RATES.BODY_TEQUILA +
+    newDemoBuyout * RATES.DEMO_BUYOUT +
     newBuyout * RATES.BUYOUT +
     newPhone * RATES.PHONE;
   const newTips = existing.tips + dTips;
@@ -911,6 +961,8 @@ export async function appendToShiftByDate(
     where: { id: existing.id },
     data: {
       drinkCount: newDrink,
+      bodyTequilaCount: newBodyTequila,
+      demoBuyoutCount: newDemoBuyout,
       buyoutCount: newBuyout,
       phoneCount: newPhone,
       crazyEarned: newCrazy,
@@ -933,6 +985,8 @@ export async function restoreShiftSnapshot(
     where: { id: shiftId, userId },
     data: {
       drinkCount: snap.drinkCount,
+      bodyTequilaCount: snap.bodyTequilaCount,
+      demoBuyoutCount: snap.demoBuyoutCount,
       buyoutCount: snap.buyoutCount,
       phoneCount: snap.phoneCount,
       crazyEarned: snap.crazyEarned,

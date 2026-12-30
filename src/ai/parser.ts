@@ -92,9 +92,11 @@ export async function parseUserMessage(
 - hourly_rate: ставь 350 ТОЛЬКО если явно указана роль/ставка ("ст. бармен", "старший", "ставка 350", "по 350"); ставь 300 ТОЛЬКО если явно написано "ставка 300", "по 300", "обычный". Иначе null. НИКОГДА не путай чаевые или штраф ("300 чай", "чай 350", "штраф 300") со ставкой!
 - Даты: если не указана, для ADD_SHIFT / APPEND_TO_SHIFT / ADD_ADVANCE ставь "${todayISO}", а для EDIT_LAST_SHIFT / DELETE_LAST_SHIFT ставь null (чтобы взялась последняя смена). "вчера", "позавчера", "завтра" вычисляй точно от ${todayISO}.
 - Крейзи-меню:
-  * drink_count: "выпить", "дринки", "коктейли"
-  * buyout_count: "выкуп", "выкуп бармена"
-  * phone_count: "номер", "телефон", "номер телефона"
+  * drink_count: "выпить", "дринки", "коктейли" (450 ₽)
+  * body_tequila_count: "боди текила", "боди", "текила", "боди-текила" (1 350 ₽)
+  * demo_buyout_count: "демо выкуп", "демовыкуп", "демо-выкуп", "демо" (3 150 ₽) — НЕ путай с обычным выкупом!
+  * phone_count: "номер", "телефон", "номер телефона" (4 500 ₽)
+  * buyout_count: "выкуп", "выкуп бармена", "полный выкуп" (9 000 ₽)
 - Деньги:
   * tips: число ДО или ПОСЛЕ "чай", "чаевые", "чаюха" ("300 чай" = 300, "1.5к чай" = 1500).
   * penalty: штраф в рублях ("штраф", "минус", "бой", "опоздание").
@@ -116,6 +118,7 @@ export async function parseUserMessage(
 7) "сколько крейзи в пятницу?" -> {"intent":"QUERY_CRAZY","is_complete":true}
 8) "сколько к выдаче?" -> {"intent":"QUERY_PAYOUT","is_complete":true}
 9) "1 выкуп 0 часов" -> {"intent":"ADD_SHIFT","is_complete":true,"shift_date":"${todayISO}","hours":0,"buyout_count":1}
+10) "+1 боди текила и 1 демо выкуп" -> {"intent":"APPEND_TO_SHIFT","is_complete":true,"shift_date":"${todayISO}","body_tequila_count":1,"demo_buyout_count":1}
 
 Верни строго валидный JSON без пояснений и markdown.`;
 

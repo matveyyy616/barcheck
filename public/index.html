@@ -1967,6 +1967,30 @@
 
           <div class="stepper-row">
             <div>
+              <div class="stepper-name">Боди текила</div>
+              <div class="stepper-price num">1 350 ₽ / шт.</div>
+            </div>
+            <div class="stepper-ctrl">
+              <button class="step-btn" data-step="bodyTequila" data-dir="-1" type="button">−</button>
+              <span id="valBodyTequila" class="step-val num">0</span>
+              <button class="step-btn" data-step="bodyTequila" data-dir="1" type="button">+</button>
+            </div>
+          </div>
+
+          <div class="stepper-row">
+            <div>
+              <div class="stepper-name">Демо выкуп</div>
+              <div class="stepper-price num">3 150 ₽ / шт.</div>
+            </div>
+            <div class="stepper-ctrl">
+              <button class="step-btn" data-step="demoBuyout" data-dir="-1" type="button">−</button>
+              <span id="valDemoBuyout" class="step-val num">0</span>
+              <button class="step-btn" data-step="demoBuyout" data-dir="1" type="button">+</button>
+            </div>
+          </div>
+
+          <div class="stepper-row">
+            <div>
               <div class="stepper-name">Номер телефона</div>
               <div class="stepper-price num">4 500 ₽ / шт.</div>
             </div>
@@ -2131,7 +2155,7 @@
       return h;
     }
 
-    const RATES = { DRINK: 450, PHONE: 4500, BUYOUT: 9000 };
+    const RATES = { DRINK: 450, BODY_TEQUILA: 1350, DEMO_BUYOUT: 3150, PHONE: 4500, BUYOUT: 9000 };
     const MONTHS_NOM = ["Январь","Февраль","Март","Апрель","Май","Июнь","Июль","Август","Сентябрь","Октябрь","Ноябрь","Декабрь"];
     const MONTHS_GEN = ["янв","фев","мар","апр","мая","июн","июл","авг","сен","окт","ноя","дек"];
     const MONTHS_SHORT = ["Янв","Фев","Мар","Апр","Май","Июн","Июл","Авг","Сен","Окт","Ноя","Дек"];
@@ -2239,6 +2263,8 @@
       formDateMode: "today",
       formRate: 300,
       drinkCount: 0,
+      bodyTequilaCount: 0,
+      demoBuyoutCount: 0,
       phoneCount: 0,
       buyoutCount: 0,
       advForMonth: initYM,
@@ -2357,6 +2383,8 @@
         hours: Number(s.hours) || 0,
         rateEarned: Number(s.rateEarned) || 0,
         drinkCount: Number(s.drinkCount) || 0,
+        bodyTequilaCount: Number(s.bodyTequilaCount) || 0,
+        demoBuyoutCount: Number(s.demoBuyoutCount) || 0,
         phoneCount: Number(s.phoneCount) || 0,
         buyoutCount: Number(s.buyoutCount) || 0,
         crazyEarned: Number(s.crazyEarned) || 0,
@@ -2754,6 +2782,8 @@
         if (s.crazyEarned > 0) {
           const parts = [];
           if (s.drinkCount > 0) parts.push(`Выпить ×${s.drinkCount}`);
+          if (s.bodyTequilaCount > 0) parts.push(`Боди текила ×${s.bodyTequilaCount}`);
+          if (s.demoBuyoutCount > 0) parts.push(`Демо выкуп ×${s.demoBuyoutCount}`);
           if (s.phoneCount > 0) parts.push(`Номер ×${s.phoneCount}`);
           if (s.buyoutCount > 0) parts.push(`Выкуп ×${s.buyoutCount}`);
           tags.push(`<span class="tag gold num">Крейзи ${fmtMoney(s.crazyEarned)}${parts.length ? " (" + parts.join(", ") + ")" : ""}</span>`);
@@ -2864,6 +2894,8 @@
         rate: state.formRate,
         hours: document.getElementById("inpHours").value.trim(),
         drink: state.drinkCount,
+        bodyTequila: state.bodyTequilaCount,
+        demoBuyout: state.demoBuyoutCount,
         phone: state.phoneCount,
         buyout: state.buyoutCount,
         tips: document.getElementById("inpTips").value.trim(),
@@ -2913,6 +2945,8 @@
       const pen = parseNumInput(document.getElementById("inpPenalty").value, false);
       const total = Math.round(hours * state.formRate) +
         state.drinkCount * RATES.DRINK +
+        state.bodyTequilaCount * RATES.BODY_TEQUILA +
+        state.demoBuyoutCount * RATES.DEMO_BUYOUT +
         state.phoneCount * RATES.PHONE +
         state.buyoutCount * RATES.BUYOUT +
         tips - pen;
@@ -2948,6 +2982,8 @@
         state.formRate = inferredRate;
         document.getElementById("inpHours").value = shift.hours > 0 ? String(shift.hours) : "";
         state.drinkCount = shift.drinkCount || 0;
+        state.bodyTequilaCount = shift.bodyTequilaCount || 0;
+        state.demoBuyoutCount = shift.demoBuyoutCount || 0;
         state.phoneCount = shift.phoneCount || 0;
         state.buyoutCount = shift.buyoutCount || 0;
         document.getElementById("inpTips").value = shift.tips > 0 ? String(shift.tips) : "";
@@ -2959,6 +2995,8 @@
         state.formRate = state.defaultHourlyRate;
         document.getElementById("inpHours").value = "";
         state.drinkCount = 0;
+        state.bodyTequilaCount = 0;
+        state.demoBuyoutCount = 0;
         state.phoneCount = 0;
         state.buyoutCount = 0;
         document.getElementById("inpTips").value = "";
@@ -2978,6 +3016,8 @@
       syncDateChips("adv");
       syncRateButtons();
       document.getElementById("valDrink").textContent = state.drinkCount;
+      document.getElementById("valBodyTequila").textContent = state.bodyTequilaCount;
+      document.getElementById("valDemoBuyout").textContent = state.demoBuyoutCount;
       document.getElementById("valPhone").textContent = state.phoneCount;
       document.getElementById("valBuyout").textContent = state.buyoutCount;
 
@@ -3220,7 +3260,12 @@
 
       // Shift save
       const hours = parseNumInput(document.getElementById("inpHours").value, true);
-      const hasCrazy = state.drinkCount > 0 || state.phoneCount > 0 || state.buyoutCount > 0;
+      const hasCrazy =
+        state.drinkCount > 0 ||
+        state.bodyTequilaCount > 0 ||
+        state.demoBuyoutCount > 0 ||
+        state.phoneCount > 0 ||
+        state.buyoutCount > 0;
       if (hours > 24) {
         haptic("error");
         showToast("Максимум 24 часа за смену");
@@ -3237,6 +3282,8 @@
         hours,
         hourlyRate: state.formRate,
         drinkCount: state.drinkCount,
+        bodyTequilaCount: state.bodyTequilaCount,
+        demoBuyoutCount: state.demoBuyoutCount,
         phoneCount: state.phoneCount,
         buyoutCount: state.buyoutCount,
         tips: parseNumInput(document.getElementById("inpTips").value, false),
@@ -3518,8 +3565,15 @@
         haptic("light");
         const key = btn.dataset.step;
         const dir = Number(btn.dataset.dir);
-        const prop = key === "drink" ? "drinkCount" : key === "phone" ? "phoneCount" : "buyoutCount";
-        const valEl = document.getElementById(key === "drink" ? "valDrink" : key === "phone" ? "valPhone" : "valBuyout");
+        const stepMap = {
+          drink: ["drinkCount", "valDrink"],
+          bodyTequila: ["bodyTequilaCount", "valBodyTequila"],
+          demoBuyout: ["demoBuyoutCount", "valDemoBuyout"],
+          phone: ["phoneCount", "valPhone"],
+          buyout: ["buyoutCount", "valBuyout"]
+        };
+        const [prop, elId] = stepMap[key] || ["buyoutCount", "valBuyout"];
+        const valEl = document.getElementById(elId);
         state[prop] = Math.max(0, state[prop] + dir);
         valEl.textContent = state[prop];
         valEl.classList.remove("pop");

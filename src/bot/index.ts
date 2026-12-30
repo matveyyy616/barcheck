@@ -236,6 +236,14 @@ function buildShiftPreviewLines(draft: ShiftInput, hourlyRate: number, title: st
     lines.push(
       `• Выпить: ${draft.drinkCount} шт. × ${RATES.DRINK} ₽ = *${fmt(draft.drinkCount * RATES.DRINK)}*`
     );
+  if (draft.bodyTequilaCount)
+    lines.push(
+      `• Боди текила: ${draft.bodyTequilaCount} шт. × ${RATES.BODY_TEQUILA} ₽ = *${fmt(draft.bodyTequilaCount * RATES.BODY_TEQUILA)}*`
+    );
+  if (draft.demoBuyoutCount)
+    lines.push(
+      `• Демо выкуп: ${draft.demoBuyoutCount} шт. × ${RATES.DEMO_BUYOUT} ₽ = *${fmt(draft.demoBuyoutCount * RATES.DEMO_BUYOUT)}*`
+    );
   if (draft.phoneCount)
     lines.push(
       `• Номер тел.: ${draft.phoneCount} шт. × ${RATES.PHONE} ₽ = *${fmt(draft.phoneCount * RATES.PHONE)}*`
@@ -469,6 +477,8 @@ bot.on("message:text", async (ctx) => {
         hours: result.hours ?? existing.hours,
         hourlyRate: newRate,
         drinkCount: result.drink_count ?? existing.drinkCount,
+        bodyTequilaCount: result.body_tequila_count ?? existing.bodyTequilaCount,
+        demoBuyoutCount: result.demo_buyout_count ?? existing.demoBuyoutCount,
         buyoutCount: result.buyout_count ?? existing.buyoutCount,
         phoneCount: result.phone_count ?? existing.phoneCount,
         tips: result.tips ?? existing.tips,
@@ -519,6 +529,8 @@ bot.on("message:text", async (ctx) => {
     // 6. APPEND_TO_SHIFT (или ADD_SHIFT без часов, но с чаем/крейзи/штрафом)
     const hasCrazyPayload =
       (result.drink_count ?? 0) > 0 ||
+      (result.body_tequila_count ?? 0) > 0 ||
+      (result.demo_buyout_count ?? 0) > 0 ||
       (result.phone_count ?? 0) > 0 ||
       (result.buyout_count ?? 0) > 0;
     const hasAppendPayload =
@@ -541,6 +553,8 @@ bot.on("message:text", async (ctx) => {
       const targetDate = result.shift_date || todayISO;
       const res = await appendToShiftByDate(userId, targetDate, {
         drinkCount: result.drink_count ?? 0,
+        bodyTequilaCount: result.body_tequila_count ?? 0,
+        demoBuyoutCount: result.demo_buyout_count ?? 0,
         buyoutCount: result.buyout_count ?? 0,
         phoneCount: result.phone_count ?? 0,
         tips: result.tips ?? 0,
@@ -553,6 +567,8 @@ bot.on("message:text", async (ctx) => {
         const parts: string[] = [];
         if (result.tips) parts.push(`чай +${fmt(result.tips)}`);
         if (result.drink_count) parts.push(`+${result.drink_count} выпить`);
+        if (result.body_tequila_count) parts.push(`+${result.body_tequila_count} боди текила`);
+        if (result.demo_buyout_count) parts.push(`+${result.demo_buyout_count} демо выкуп`);
         if (result.phone_count) parts.push(`+${result.phone_count} номер`);
         if (result.buyout_count) parts.push(`+${result.buyout_count} выкуп`);
         if (result.penalty) parts.push(`штраф -${fmt(result.penalty)}`);
@@ -572,6 +588,8 @@ bot.on("message:text", async (ctx) => {
         const parts: string[] = [];
         if (result.tips) parts.push(`чай ${fmt(result.tips)}`);
         if (result.drink_count) parts.push(`${result.drink_count} выпить`);
+        if (result.body_tequila_count) parts.push(`${result.body_tequila_count} боди текила`);
+        if (result.demo_buyout_count) parts.push(`${result.demo_buyout_count} демо выкуп`);
         if (result.phone_count) parts.push(`${result.phone_count} номер`);
         if (result.buyout_count) parts.push(`${result.buyout_count} выкуп`);
         if (result.penalty) parts.push(`штраф ${fmt(result.penalty)}`);
@@ -589,6 +607,8 @@ bot.on("message:text", async (ctx) => {
             hours: 0,
             hourlyRate: user.hourlyRate || RATES.HOURLY,
             drinkCount: result.drink_count ?? 0,
+            bodyTequilaCount: result.body_tequila_count ?? 0,
+            demoBuyoutCount: result.demo_buyout_count ?? 0,
             buyoutCount: result.buyout_count ?? 0,
             phoneCount: result.phone_count ?? 0,
             tips: result.tips ?? 0,
@@ -645,6 +665,8 @@ bot.on("message:text", async (ctx) => {
         hours: result.hours,
         hourlyRate,
         drinkCount: result.drink_count ?? 0,
+        bodyTequilaCount: result.body_tequila_count ?? 0,
+        demoBuyoutCount: result.demo_buyout_count ?? 0,
         buyoutCount: result.buyout_count ?? 0,
         phoneCount: result.phone_count ?? 0,
         tips: result.tips ?? 0,
@@ -702,6 +724,8 @@ bot.on("message:text", async (ctx) => {
         `📊 *Статистика ${periodLabel}* (смен: ${totals.shiftsCount}):`,
         `• Часы: ${totals.hours} ч → *${fmt(totals.rateEarned)}*`,
         `• Выпить: ${totals.drinkCount} шт. → *${fmt(totals.drinkEarned)}*`,
+        ...(totals.bodyTequilaCount ? [`• Боди текила: ${totals.bodyTequilaCount} шт. → *${fmt(totals.bodyTequilaEarned)}*`] : []),
+        ...(totals.demoBuyoutCount ? [`• Демо выкуп: ${totals.demoBuyoutCount} шт. → *${fmt(totals.demoBuyoutEarned)}*`] : []),
         `• Номера: ${totals.phoneCount} шт. → *${fmt(totals.phoneEarned)}*`,
         `• Выкупы: ${totals.buyoutCount} шт. → *${fmt(totals.buyoutEarned)}*`,
         `• Чаевые (на руках): *${fmt(totals.tips)}*`,

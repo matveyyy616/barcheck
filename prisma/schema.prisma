@@ -29,9 +29,11 @@ model Shift {
   hours          Float
 
   rateEarned     Int
-  drinkCount     Int      @default(0)
-  buyoutCount    Int      @default(0)
-  phoneCount     Int      @default(0)
+  drinkCount       Int      @default(0)
+  bodyTequilaCount Int      @default(0)
+  demoBuyoutCount  Int      @default(0)
+  buyoutCount      Int      @default(0)
+  phoneCount       Int      @default(0)
   crazyEarned    Int
 
   tips           Int      @default(0)

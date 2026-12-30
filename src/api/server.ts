@@ -82,6 +82,8 @@ function validateShiftBody(body: any): { error?: string; cleaned?: any } {
   }
   const hours = Number(body?.hours ?? 0);
   const drinkCount = Number(body?.drinkCount ?? 0);
+  const bodyTequilaCount = Number(body?.bodyTequilaCount ?? 0);
+  const demoBuyoutCount = Number(body?.demoBuyoutCount ?? 0);
   const phoneCount = Number(body?.phoneCount ?? 0);
   const buyoutCount = Number(body?.buyoutCount ?? 0);
   const tips = Number(body?.tips ?? 0);
@@ -90,6 +92,8 @@ function validateShiftBody(body: any): { error?: string; cleaned?: any } {
   if (
     !Number.isFinite(hours) ||
     !Number.isFinite(drinkCount) ||
+    !Number.isFinite(bodyTequilaCount) ||
+    !Number.isFinite(demoBuyoutCount) ||
     !Number.isFinite(phoneCount) ||
     !Number.isFinite(buyoutCount) ||
     !Number.isFinite(tips) ||
@@ -100,10 +104,23 @@ function validateShiftBody(body: any): { error?: string; cleaned?: any } {
   if (hours < 0 || hours > 24) {
     return { error: "Часы должны быть от 0 до 24" };
   }
-  if (drinkCount < 0 || phoneCount < 0 || buyoutCount < 0 || tips < 0 || penalty < 0) {
+  if (
+    drinkCount < 0 ||
+    bodyTequilaCount < 0 ||
+    demoBuyoutCount < 0 ||
+    phoneCount < 0 ||
+    buyoutCount < 0 ||
+    tips < 0 ||
+    penalty < 0
+  ) {
     return { error: "Суммы и количество не могут быть отрицательными" };
   }
-  const hasCrazy = drinkCount > 0 || phoneCount > 0 || buyoutCount > 0;
+  const hasCrazy =
+    drinkCount > 0 ||
+    bodyTequilaCount > 0 ||
+    demoBuyoutCount > 0 ||
+    phoneCount > 0 ||
+    buyoutCount > 0;
   if (hours === 0 && !hasCrazy) {
     return { error: "Укажи часы или позиции крейзи-меню" };
   }
@@ -114,6 +131,8 @@ function validateShiftBody(body: any): { error?: string; cleaned?: any } {
       shiftDate,
       hours: Math.round(hours * 100) / 100,
       drinkCount: Math.round(drinkCount),
+      bodyTequilaCount: Math.round(bodyTequilaCount),
+      demoBuyoutCount: Math.round(demoBuyoutCount),
       phoneCount: Math.round(phoneCount),
       buyoutCount: Math.round(buyoutCount),
       tips: Math.round(tips),

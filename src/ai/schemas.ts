@@ -39,6 +39,8 @@ export const ShiftParseSchema = z.object({
   hours: optNum,
   hourly_rate: optInt,
   drink_count: optInt,
+  body_tequila_count: optInt,
+  demo_buyout_count: optInt,
   buyout_count: optInt,
   phone_count: optInt,
   tips: optNum,
@@ -57,6 +59,8 @@ export const ShiftParseSchema = z.object({
     .enum([
       "all",
       "drink_count",
+      "body_tequila_count",
+      "demo_buyout_count",
       "buyout_count",
       "phone_count",
       "tips",
